@@ -33,6 +33,9 @@ var grass_mat: ShaderMaterial
 var fern_mat: ShaderMaterial
 ## cell -> PackedVector3Array of (x, z, radius)
 var obstacle_hash: Dictionary = {}
+## cell -> PackedFloat32Array: the world height of the top of each obstacle in that cell,
+## in the same order as obstacle_hash. INF for trees and tree ferns, which are never jumped.
+var obstacle_tops: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _bark_mat: StandardMaterial3D
@@ -42,6 +45,7 @@ var _cover_mats: Array[ShaderMaterial] = []
 var _layers: Array[Dictionary] = []
 var _layout_pos := Vector3(INF, 0.0, INF)
 var _empty := PackedVector3Array()
+var _empty_tops := PackedFloat32Array()
 
 
 func build(p_terrain: Terrain, quality: int) -> void:
@@ -96,14 +100,30 @@ func avoid(pos: Vector3, vel: Vector3, radius: float) -> Vector3:
 	return push
 
 
-## Hard separation: move a point out of any obstacle it overlaps.
-func resolve(pos: Vector3, radius: float) -> Vector3:
+## Obstacles (x, z, radius) in one hash cell, by cell coordinates.
+func obstacles_at(cell: Vector2i) -> PackedVector3Array:
+	return obstacle_hash.get(cell, _empty)
+
+
+## World heights of the tops of the obstacles in one hash cell, in obstacles_at() order.
+func obstacle_tops_at(cell: Vector2i) -> PackedFloat32Array:
+	return obstacle_tops.get(cell, _empty_tops)
+
+
+## Hard separation: move a point out of any obstacle it overlaps. An animal in the air
+## passes `feet_y` (its feet's height) so that it is not pushed off a rock it is clearing.
+func resolve(pos: Vector3, radius: float, feet_y: float = -INF) -> Vector3:
 	var cx := floori(pos.x / HASH_CELL)
 	var cz := floori(pos.z / HASH_CELL)
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
-			var list: PackedVector3Array = obstacle_hash.get(Vector2i(cx + dx, cz + dz), _empty)
-			for o in list:
+			var cell := Vector2i(cx + dx, cz + dz)
+			var list: PackedVector3Array = obstacle_hash.get(cell, _empty)
+			var tops: PackedFloat32Array = obstacle_tops.get(cell, _empty_tops) if feet_y > -INF else _empty_tops
+			for i in list.size():
+				var o := list[i]
+				if i < tops.size() and tops[i] < feet_y:
+					continue
 				var ox := pos.x - o.x
 				var oz := pos.z - o.y
 				var reach := o.z + radius
@@ -690,7 +710,8 @@ func _build_trees() -> void:
 				bucket[key] = []
 			(bucket[key] as Array).append(xf)
 			var trunk_r: float = sp["trunk"] * s
-			_add_obstacle(x, z, trunk_r)
+			# A cycad is a squat trunk under soft fronds: low enough for a raptor to clear.
+			_add_obstacle(x, z, trunk_r, h + (1.15 + 0.25) * s if kind == cycad else INF)
 			_add_cylinder(Vector3(x, h, z), trunk_r, 6.0 if kind != cycad else 1.3 * s)
 
 	var shadows_on := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -898,7 +919,8 @@ func _build_rocks() -> void:
 		if not bucket.has(key):
 			bucket[key] = []
 		(bucket[key] as Array).append(Transform3D(b, Vector3(x, h + s * 0.1, z)))
-		_add_obstacle(x, z, s * 0.95)
+		# Its top, for the pack's hops: where it sits plus the height of its mesh.
+		_add_obstacle(x, z, s * 0.95, h + s * (0.1 + (meshes[kind] as ArrayMesh).get_aabb().end.y))
 		var sph := SphereShape3D.new()
 		sph.radius = s * 0.86
 		var cs := CollisionShape3D.new()
@@ -931,8 +953,13 @@ func _add_cylinder(pos: Vector3, radius: float, height: float) -> void:
 	_collider_body.add_child(cs)
 
 
-func _add_obstacle(x: float, z: float, radius: float) -> void:
+## `top` is the world height of the obstacle's top; leave it at INF for anything that
+## must never be jumped (trees).
+func _add_obstacle(x: float, z: float, radius: float, top: float = INF) -> void:
 	var key := Vector2i(floori(x / HASH_CELL), floori(z / HASH_CELL))
 	var list: PackedVector3Array = obstacle_hash.get(key, PackedVector3Array())
 	list.append(Vector3(x, z, radius))
 	obstacle_hash[key] = list
+	var tops: PackedFloat32Array = obstacle_tops.get(key, PackedFloat32Array())
+	tops.append(top)
+	obstacle_tops[key] = tops

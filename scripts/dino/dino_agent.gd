@@ -13,6 +13,32 @@ signal removed(agent: DinoAgent)
 const GRAVITY := 24.0
 const CARCASS_TIME := 150.0
 
+# Hopping: a running pack raptor clears low things in its path instead of swerving round
+# them. Trees and tree ferns are never jumped; rocks, cycads and carcasses can be.
+## Tallest obstacle (metres above the take-off ground) a raptor will hop.
+const HOP_MAX_HEIGHT := 1.6
+## Slowest a raptor can be running (m/s) and still hop; slower, it steers round.
+const HOP_MIN_SPEED := 10.0
+## How far the feet clear the obstacle's top (m).
+const HOP_CLEARANCE := 0.35
+## Fastest take-off (m/s upwards). 11 m/s is a leap of about 2.5 m, near a raptor's best.
+const HOP_MAX_UP := 11.0
+## How far ahead, in seconds of running, a raptor sees something to hop and commits to it.
+const HOP_LOOKAHEAD := 0.45
+## Rest after landing before the next hop can be planned (seconds).
+const HOP_COOLDOWN := 0.35
+## Each raptor's chance of hopping a given obstacle (rather than going round) is picked
+## once, between these two.
+const HOP_KEEN_MIN := 0.55
+const HOP_KEEN_MAX := 0.95
+## Take-off comes up to this many times earlier than the least needed (higher, longer
+## hops), picked per hop, so the pack does not hop in step.
+const HOP_EARLY_MAX := 1.3
+## Largest drop (m) from take-off to landing ground; a longer fall is not planned.
+const HOP_MAX_DROP := 3.0
+## A carcass lying on its side is counted as this share of the animal's standing height.
+const HOP_CARCASS_HEIGHT := 0.45
+
 var spec: Dictionary
 var body: DinoBody
 var terrain: Terrain
@@ -47,6 +73,26 @@ var _frame := 0
 var _sunk := 0.0
 var _removed := false
 
+## Set by setup() for the raptor; only pack members (is_pack) actually hop.
+var hops := false
+## Hops made and the smallest gap (m) between feet and an obstacle's top while over it,
+## by every animal since the game started. The smoke test prints them.
+static var hop_count := 0
+static var hop_worst_clear := INF
+var _hop_keen := 0.8
+## 0 = not hopping, 1 = running in, committed to a hop, 2 = in the air over it.
+var _hop_state := 0
+var _hop_c := Vector2.ZERO
+var _hop_dir := Vector3.FORWARD
+## Half the obstacle's length along the run, bare and padded by the body.
+var _hop_core := 0.0
+var _hop_half := 0.0
+var _hop_top := 0.0
+var _hop_early := 1.0
+var _hop_cd := 0.0
+var _hop_tick := 0
+var _hop_skip := Vector2(INF, INF)
+
 
 func setup(p_spec: Dictionary, look: Dictionary, p_terrain: Terrain, p_veg: Vegetation) -> void:
 	spec = p_spec
@@ -62,6 +108,9 @@ func setup(p_spec: Dictionary, look: Dictionary, p_terrain: Terrain, p_veg: Vege
 	body.build(spec, look)
 	_frame = randi() % 4
 	_fall_side = 1.0 if randf() < 0.5 else -1.0
+	hops = String(spec.get("id", "")) == "raptor"
+	_hop_keen = randf_range(HOP_KEEN_MIN, HOP_KEEN_MAX)
+	_hop_tick = randi() % 3
 
 
 func forward() -> Vector3:
@@ -108,6 +157,8 @@ func frontness(p: Vector3) -> float:
 
 ## Run one movement tick towards a desired horizontal velocity.
 func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -> void:
+	if hops and is_pack:
+		desired = _hop_think(desired, delta)
 	var want := Vector2(desired.x, desired.z).length()
 	if stun > 0.0:
 		want = 0.0
@@ -131,7 +182,8 @@ func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -
 	var p := global_position
 	p.x += vel.x * delta
 	p.z += vel.z * delta
-	p = veg.resolve(p, radius * 0.55)
+	# In a hop, low obstacles under the feet do not push the animal sideways.
+	p = veg.resolve(p, radius * 0.55, global_position.y if _hop_state == 2 else -INF)
 	# Small animals float once the water is deeper than their legs; big ones wade.
 	var bed := terrain.height_at(p.x, p.z)
 	var ground := maxf(bed, Terrain.WATER_LEVEL - float(spec["height"]) * size * 0.42)
@@ -146,7 +198,12 @@ func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -
 			p.y = ground
 			grounded = true
 			vel.y = 0.0
+			if _hop_state == 2:
+				_hop_state = 0
+				_hop_cd = HOP_COOLDOWN
 			_on_land()
+	if _hop_state == 2:
+		_hop_track(p)
 	global_position = p
 	rotation.y = yaw
 
@@ -161,6 +218,210 @@ func jump(up_speed: float, boost: float = 0.0) -> void:
 
 func _on_land() -> void:
 	pass
+
+
+# --------------------------------------------------------------------------- hopping
+
+## Decide about hops before a movement tick. Returns the velocity to steer by: unchanged,
+## or held straight on while running in to a hop it has committed to.
+func _hop_think(desired: Vector3, delta: float) -> Vector3:
+	_hop_cd = maxf(_hop_cd - delta, 0.0)
+	if _hop_state == 2:
+		if not grounded:
+			return desired
+		_hop_state = 0
+	if not grounded or stun > 0.0 or not alive or in_water:
+		_hop_state = 0
+		return desired
+	var v := speed
+	var p := global_position
+	if _hop_state == 1:
+		var along := Vector2(_hop_dir.x, _hop_dir.z).dot(_hop_c - Vector2(p.x, p.z))
+		var need := _hop_need(v, _hop_top - p.y)
+		var keep := Vector2(desired.x, desired.z).length()
+		# Called off if it slows (the pack stopping), the obstacle now looks too tall, or it
+		# is no longer just ahead (a catch-up teleport, a shove).
+		if v < HOP_MIN_SPEED * 0.85 or keep < HOP_MIN_SPEED * 0.85 or need < 0.0 or along > need * _hop_early + v * HOP_LOOKAHEAD + 2.0:
+			return _hop_cancel(desired)
+		if along <= need * _hop_early:
+			if along < need * 0.97:
+				return _hop_cancel(desired)
+			var up := GRAVITY * along / v
+			if up > HOP_MAX_UP:
+				return _hop_cancel(desired)
+			yaw = atan2(-_hop_dir.x, -_hop_dir.z)
+			jump(up)
+			_hop_state = 2
+			hop_count += 1
+			return _hop_dir * v
+		# Run straight in: no swerving round the thing about to be jumped.
+		return _hop_dir * keep
+	# Look for something to hop every third tick; a hop is planned half a second ahead.
+	_hop_tick += 1
+	if _hop_cd > 0.0 or v < HOP_MIN_SPEED or _hop_tick % 3 != 0:
+		return desired
+	_hop_plan(p, v)
+	if _hop_state == 1:
+		return _hop_dir * Vector2(desired.x, desired.z).length()
+	return desired
+
+
+## Least take-off distance before the obstacle's centre for the feet to clear its padded
+## span at height `rise` above the take-off ground, or -1 if it is too tall.
+func _hop_need(v: float, rise: float) -> float:
+	if rise > HOP_MAX_HEIGHT:
+		return -1.0
+	var h := maxf(rise, 0.0) + HOP_CLEARANCE
+	return sqrt(_hop_half * _hop_half + 2.0 * v * v * h / GRAVITY)
+
+
+func _hop_cancel(desired: Vector3) -> Vector3:
+	_hop_state = 0
+	_hop_skip = _hop_c
+	return desired
+
+
+## Find the first obstacle on the line of running. Commit to hopping it if it is low,
+## the raptor is at the right distance, this raptor feels like it, the whole arc is clear
+## and there is somewhere to land.
+func _hop_plan(p: Vector3, v: float) -> void:
+	var f := forward()
+	var reach := v * HOP_LOOKAHEAD + 26.0
+	var found := _hop_corridor(p, f, reach)
+	# Nearest obstacle actually in the way: (along, half, top, miss).
+	var best := -1
+	for i in found.size():
+		var o: Vector4 = found[i][0]
+		if o.w < radius * 0.5 and o.x - o.y > 0.0 and (best < 0 or o.x - o.y < (found[best][0] as Vector4).x - (found[best][0] as Vector4).y):
+			best = i
+	if best < 0:
+		_hop_skip = Vector2(INF, INF)
+		return
+	var o: Vector4 = found[best][0]
+	var c: Vector2 = found[best][1]
+	if c.is_equal_approx(_hop_skip) or o.z == INF:
+		return
+	_hop_core = o.y
+	_hop_half = o.y + radius * 0.6
+	var need := _hop_need(v, o.z - p.y)
+	# Too tall from here (it may not be from nearer, on a slope): look again later.
+	if need < 0.0:
+		return
+	var early := randf_range(1.0, HOP_EARLY_MAX)
+	# Never so early that the take-off would be beyond a raptor's spring.
+	early = minf(early, HOP_MAX_UP * v / (GRAVITY * need))
+	if early < 1.0:
+		return
+	var take := need * early
+	if o.x > take + v * HOP_LOOKAHEAD:
+		return  # Not yet: look again as it comes nearer.
+	if o.x < take or randf() > _hop_keen:
+		_hop_skip = c
+		return
+	# The arc, measured from the take-off point: height y(s) = up*s/v - g*s*s/(2*v*v).
+	var start := o.x - take
+	var up := GRAVITY * take / v
+	# Where it comes down: level ground lands as far past the obstacle as it took off
+	# before it; downhill carries it further, uphill brings it down sooner.
+	var span := take * 2.0
+	var land := p + f * (start + span)
+	var ground := terrain.height_at(land.x, land.z)
+	for k in 2:
+		var drop := minf(ground - p.y, 0.0)
+		span = v * (up + sqrt(up * up - 2.0 * GRAVITY * drop)) / GRAVITY
+		land = p + f * (start + span)
+		ground = terrain.height_at(land.x, land.z)
+	# Not deep water, not a steep bank up, not a long drop; and uphill, the ground just
+	# past the obstacle must still be under the arc.
+	var past := take + _hop_half
+	var past_at := p + f * (start + past)
+	var past_y := up * past / v - GRAVITY * past * past / (2.0 * v * v)
+	if ground > p.y + 1.2 or ground < p.y - HOP_MAX_DROP or ground < Terrain.WATER_LEVEL - 0.6 or terrain.height_at(past_at.x, past_at.z) > p.y + past_y - 0.2:
+		_hop_skip = c
+		return
+	for i in found.size():
+		if i == best:
+			continue
+		var q: Vector4 = found[i][0]
+		var s0 := q.x - q.y - radius * 0.6 - start
+		var s1 := q.x + q.y + radius * 0.6 - start
+		if s1 < 0.0 or s0 > span + radius + 0.5:
+			continue
+		# Anything else under the arc must be low and cleared too, and none of it where it lands.
+		if q.z == INF or s1 > span:
+			_hop_skip = c
+			return
+		for s: float in [maxf(s0, 0.0), s1]:
+			var y := up * s / v - GRAVITY * s * s / (2.0 * v * v)
+			if p.y + y < q.z + HOP_CLEARANCE * 0.6:
+				_hop_skip = c
+				return
+	_hop_state = 1
+	_hop_c = c
+	_hop_dir = f
+	_hop_top = o.z
+	_hop_early = early
+
+
+## Everything near the line from p along f, out to `reach`: a list of
+## [Vector4(along, half length along the line, top height, sideways miss), Vector2 centre].
+## `miss` below zero means the line runs through it.
+func _hop_corridor(p: Vector3, f: Vector3, reach: float) -> Array:
+	var out: Array = []
+	var f2 := Vector2(f.x, f.z)
+	var p2 := Vector2(p.x, p.z)
+	var e := p2 + f2 * reach
+	var pad := 5.0
+	var c0 := Vector2i(floori((minf(p2.x, e.x) - pad) / Vegetation.HASH_CELL), floori((minf(p2.y, e.y) - pad) / Vegetation.HASH_CELL))
+	var c1 := Vector2i(floori((maxf(p2.x, e.x) + pad) / Vegetation.HASH_CELL), floori((maxf(p2.y, e.y) + pad) / Vegetation.HASH_CELL))
+	var side := radius + 0.3
+	for cz in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			var cell := Vector2i(cx, cz)
+			var list := veg.obstacles_at(cell)
+			if list.is_empty():
+				continue
+			var tops := veg.obstacle_tops_at(cell)
+			for i in list.size():
+				var o := list[i]
+				var d := Vector2(o.x, o.y) - p2
+				var along := d.dot(f2)
+				if along + o.z < 0.0 or along - o.z > reach:
+					continue
+				var miss := absf(d.cross(f2)) - o.z
+				if miss < side:
+					out.append([Vector4(along, o.z, tops[i] if i < tops.size() else INF, miss), Vector2(o.x, o.y)])
+	# Carcasses lying in the way, as their spine from hips to chest plus the body's girth.
+	var wl := Game.wildlife
+	if wl == null:
+		return out
+	var mine: Variant = get("target")
+	for a: DinoAgent in wl.agents:
+		if a.alive or a == mine or not a.is_carcass():
+			continue
+		var seg: Array = a.spec["seg"]
+		var af := Vector2(a.forward().x, a.forward().z)
+		var ap := Vector2(a.global_position.x, a.global_position.z)
+		var pa := ap + af * (float(seg[0]) * a.size) - p2
+		var pb := ap + af * (float(seg[1]) * a.size) - p2
+		var ta := pa.dot(f2)
+		var tb := pb.dot(f2)
+		if maxf(ta, tb) + a.radius < 0.0 or minf(ta, tb) - a.radius > reach:
+			continue
+		var la := pa.cross(f2)
+		var lb := pb.cross(f2)
+		var miss := -a.radius if la * lb <= 0.0 else minf(absf(la), absf(lb)) - a.radius
+		if miss < side:
+			var top := a.global_position.y + float(a.spec["height"]) * a.size * HOP_CARCASS_HEIGHT
+			out.append([Vector4((ta + tb) * 0.5, absf(ta - tb) * 0.5 + a.radius, top, miss), p2 + (pa + pb) * 0.5])
+	return out
+
+
+## In the air over a hop: note how far the feet are above the obstacle while over it.
+func _hop_track(p: Vector3) -> void:
+	var along := Vector2(_hop_dir.x, _hop_dir.z).dot(Vector2(p.x, p.z) - _hop_c)
+	if absf(along) <= _hop_core:
+		hop_worst_clear = minf(hop_worst_clear, p.y - _hop_top)
 
 
 ## Steering term that keeps an animal on the playable part of the map and out of deep water.

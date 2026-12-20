@@ -97,8 +97,6 @@ var _lean := 0.0
 var _trauma := 0.0
 var _rush := 0.0
 var _fov_punch := 0.0
-var _streaks: Array[GPUParticles3D] = []
-var _streak_mat: ParticleProcessMaterial
 var _blur: ColorRect
 var _punch := 0.0
 var _thrust := 0.0
@@ -856,7 +854,7 @@ func _process(delta: float) -> void:
 	_fov_punch = lerpf(_fov_punch, 0.0, 1.0 - exp(-3.5 * delta))
 	_rush = lerpf(_rush, rush_target, 1.0 - exp(-4.0 * delta))
 	var rush := _rush * feel
-	_update_speed_fx(rush, spd)
+	_update_speed_fx(rush)
 
 	var base_fov := float(Game.settings["fov"])
 	var fov_target := base_fov + (13.0 + RUSH_FOV * feel) * smoothstep(Game.trot_speed(), sprint_top * 1.15, spd) + _fov_punch * feel + (5.0 if pouncing else 0.0) - _crouch_s * 3.0
@@ -907,50 +905,12 @@ func _process(delta: float) -> void:
 		Game.veg.set_focus(xf.origin)
 
 
-## What makes a sprint feel fast beyond the camera itself: flecks streaking past, and
-## the edges of the screen smearing outwards.
+## What makes a sprint feel fast beyond the camera itself: the edges of the screen
+## smearing outwards. (Flecks streaking past were tried here too, as particles carried
+## along with the camera. Alex saw them as vertical white lines and they were removed.
+## If they come back, make them still in the world and stretch them in a shader by the
+## camera's own motion.)
 func _build_speed_fx() -> void:
-	# The flecks live in the camera rig's own space and fly backwards at the player's
-	# speed, so each one is drawn out into a line along its path.
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.014, 0.42)
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.86, 0.8, 0.62, 0.36)
-	mat.vertex_color_use_as_albedo = true
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.disable_receive_shadows = true
-	quad.material = mat
-	_streak_mat = ParticleProcessMaterial.new()
-	_streak_mat.direction = Vector3(0.0, 0.0, 1.0)
-	_streak_mat.spread = 2.0
-	_streak_mat.gravity = Vector3.ZERO
-	_streak_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	_streak_mat.emission_box_extents = Vector3(2.4, 1.1, 5.0)
-	_streak_mat.scale_min = 0.6
-	_streak_mat.scale_max = 1.5
-	var fade := Gradient.new()
-	fade.offsets = PackedFloat32Array([0.0, 0.15, 0.7, 1.0])
-	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = fade
-	_streak_mat.color_ramp = ramp
-	# One cloud on each side, starting ahead, so nothing flies straight at the eyes.
-	for side: float in [-1.0, 1.0]:
-		var p := GPUParticles3D.new()
-		p.amount = 46
-		p.lifetime = 0.8
-		p.local_coords = true
-		p.process_material = _streak_mat
-		p.draw_pass_1 = quad
-		p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		p.position = Vector3(side * 3.1, -0.1, -9.0)
-		p.visibility_aabb = AABB(Vector3(-6.0, -4.0, -8.0), Vector3(12.0, 8.0, 40.0))
-		p.emitting = false
-		rig.add_child(p)
-		_streaks.append(p)
 	# The smear at the edges of the screen, drawn under the HUD.
 	var layer := CanvasLayer.new()
 	layer.name = "SpeedBlur"
@@ -966,18 +926,13 @@ func _build_speed_fx() -> void:
 	layer.add_child(_blur)
 
 
-func _update_speed_fx(rush: float, spd: float) -> void:
+func _update_speed_fx(rush: float) -> void:
 	# The grass reads this to part more widely around a sprinting player.
 	RenderingServer.global_shader_parameter_set("rush", rush)
 	var on := rush > 0.04
 	_blur.visible = on
 	if on:
 		(_blur.material as ShaderMaterial).set_shader_parameter("amount", minf(rush, 1.5))
-	_streak_mat.initial_velocity_min = spd * 0.92
-	_streak_mat.initial_velocity_max = spd * 1.1
-	for p in _streaks:
-		p.emitting = on
-		p.amount_ratio = clampf(rush, 0.0, 1.0)
 
 
 func _footstep(s01: float) -> void:

@@ -44,10 +44,18 @@ shakes you off.
   than a running animal can, speed kept through jumps, a little extra downhill, air
   control, coyote time and jump buffering, a scramble hop up steep banks, glancing off
   tree trunks instead of stopping, wading and swimming. The camera bobs with the stride,
-  leans into turns, widens with speed, dips on landings and shakes on hits.
-- **The pack**: 2 to 12 raptors hold drifting slots around you, match your speed, weave,
-  leap a beat after you leap and crouch when you stalk. They run prey down and cut it
-  off, and take turns leaping onto big game while the rest circle out of reach.
+  leans into turns, widens with speed, dips on landings and shakes on hits. At a sprint
+  the eye drops, each footfall jolts the view, the edges of the screen smear outwards
+  and the grass parts in a wider hollow.
+- **The pack**: 2 to 12 raptors, each with a personality it keeps all session: a shadow
+  at your shoulder, flankers out wide, a scout ranging ahead, a straggler that lags and
+  catches up, a restless one that weaves and starts chases. Running, they match your
+  speed but surge, drop back and swap sides, jump low rocks, cycads and carcasses in
+  their way, and only some follow your leaps. When you stand still they go to their own
+  spots and look about, sniff, wander, sit or lie down, play-chase and call. They notice
+  prey unasked (one creeps forward and points) and bunch up to watch a Tyrannosaurus.
+  They run prey down and cut it off, and take turns leaping onto big game while the
+  rest circle out of reach.
 - **Wildlife**: Gallimimus herds (skittish, fast), Triceratops (charges; shrugs off bites
   from the front), and a roaming Tyrannosaurus (telegraphed bite, tail sweep, a roar that
   scatters the pack). Animals respawn away from you after a while.
@@ -101,14 +109,19 @@ tools/trees/                scripts that cut Poly Haven's trees down (Blender an
   (acceleration, turn rates, skid, air control, gravity).
 - **Sense of speed**: the `RUSH_*`, `SPRINT_PUNCH` and `STEP_JOLT` constants in the same
   file (how far the view widens, how far the eye drops, the jolt of each footfall, the
-  tremble at top speed), `_build_speed_fx()` there for the streaks, and
-  `shaders/speed_blur.gdshader` for the smeared edges. Everything is multiplied by the
+  tremble at top speed) and `shaders/speed_blur.gdshader` for the smeared edges. Everything is multiplied by the
   "Sense of speed" slider in Settings; 0 switches it all off.
 - **Stats and balance**: the functions at the bottom of `scripts/game.gd`
   (`sprint_speed()`, `leap_power()`, `bite_damage()`, `max_health()`).
 - **Dinosaurs**: `scripts/dino/species.gd`. Each species is one dictionary holding its
   body plan and behaviour numbers. Copy one to add a new animal.
-- **Pack behaviour**: `_follow()` and `_hunt()` in `scripts/pack/pack_member.gd`.
+- **Pack behaviour**: the tables and constants at the top of
+  `scripts/pack/pack_member.gd`. `ROLE_ORDER` is which personality each raptor gets,
+  `RUN_SLOT` where each runs, `TRAITS` how lazy, curious, playful and bold it is, and
+  `LEAP_CHANCE` how readily it follows your leaps. `_follow()` is travelling, `_idle()`
+  is what they do when you stand still, `_hunt()` is the attack.
+- **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
+  (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
 - **Grass**: the grass block in `_build_ground_cover()` in `scripts/world/vegetation.gd`
   (density, reach, `flow` for how far it lies over, colours) and `GRASS_HEIGHT` at the

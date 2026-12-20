@@ -221,6 +221,8 @@ func _finish() -> void:
 	print("AUTOTEST tri=%s rex=%s" % [
 		("%.0f" % _tri.health) if is_instance_valid(_tri) else "gone",
 		("%.0f" % _rex.health) if is_instance_valid(_rex) else "gone"])
+	print("AUTOTEST hops=%d lowest_clearance=%s" % [DinoAgent.hop_count,
+		("%.2f m" % DinoAgent.hop_worst_clear) if DinoAgent.hop_worst_clear < INF else "none"])
 	if FileAccess.file_exists(Game.save_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.save_path))
 	print("AUTOTEST DONE")

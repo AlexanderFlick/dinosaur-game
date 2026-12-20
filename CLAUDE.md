@@ -16,8 +16,11 @@ project layout and where to tune things. Read it first.
 - Real models instead of generated ones. Poly Haven's firs, pines, young trees and
   saplings are in (see below); he liked those trees. He bought a dinosaur pack: the
   raptor and T. rex from it are in (see "Dinosaur models").
-- Pack behaviour is something he wants to work on but has not specified. Ask what he
-  wants before changing it.
+- A pack that feels alive: "right now, the pack does exactly what you are doing. I want
+  them to have different behaviors", and raptors that "jump over something if its in
+  their way while we're running". First pass done (see "The pack"); he has not yet said
+  how it feels.
+- First person that feels fast. First pass done (see "Sense of speed").
 
 ## Working rules
 
@@ -193,9 +196,55 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
   the blend between clips, the timing of attacks, the crouch and feet on slopes are the
   things to ask Alex about.
 
+## The pack
+
+Built by two Opus subagents he asked for, one per half, with separate files so that they
+could work at once: personalities and idle life in `scripts/pack/` and `dino_body.gd`,
+jumping in `dino_agent.gd` and `vegetation.gd`. The README says what the raptors do and
+where the tuning tables are.
+
+- Roles (shadow, flanker, scout, straggler, restless) and traits are seeded from a
+  raptor's place in the pack. Idle life starts after the player has stood still 0.8 s.
+- Resting uses the models' `sit_*` and `lie_*` clips through `DinoBody.anim_rest`; the
+  generated body rests as a deeper crouch. `act("sniff")` is the `eat_start` clip and
+  `act("call")` is `roar_2`.
+- Obstacles now carry a top height (`Vegetation.obstacle_tops`; trees and tree ferns are
+  infinitely tall). A raptor hops only at 10 m/s or more, only things up to 1.6 m above
+  its take-off, and only with a clear, dry, reasonably level landing. In the agent's
+  probe that was 29 of 100 low rocks (most rocks sit on broken ground) with none clipped.
+- The smoke test hardly touches any of this: the player is never still in it, and it
+  rarely runs a raptor at a rock (`AUTOTEST hops=` is usually 0). Both agents proved
+  their half with temporary probe scenes, which were deleted.
+- Known risk: the scout runs about 10 m ahead and keeps lookout 13 to 20 m out, so prey
+  (which take fright at 36 m) may notice the pack earlier than before.
+- Running agents side by side in one working tree works if their files do not overlap,
+  they are told not to commit, and each change is tested in a clean copy before it is
+  pushed (`git archive HEAD` into a folder, copy in the changed files, `.godot` and
+  `local_models/`): the shared tree holds the other agent's half-finished work.
+
+## Sense of speed
+
+`RUSH_*`, `SPRINT_PUNCH` and `STEP_JOLT` in `raptor_player.gd`, the `rush` global shader
+uniform (declared in `project.godot`), `shaders/speed_blur.gdshader`, and the "Sense of
+speed" setting that multiplies all of it. He liked every idea on the list except sound,
+which waits.
+
+- Flecks streaking past were built as particles carried along with the camera and came
+  out as "vertical white lines that ... don't look very good" (his words). Removed. If
+  tried again: leave the flecks still in the world and stretch them in a shader by the
+  camera's own motion.
+- The view is not tipped down at speed: the crosshair is the screen centre, so a tilt
+  would put the pounce aim off.
+- Real top speed and acceleration were left alone until he has felt the effects.
+- The first-person arms at a sprint were placed without seeing them.
+
 ## Later
 
 - A small log the game writes each time it is played (frame rate, graphics card,
   settings), so that performance on his machine is known without asking. Proposed to
   him and agreed in principle; not built.
-- Pack behaviour, once Alex says what he wants.
+- Sound, including the wind and footfalls that would sell speed: he wants to tinker with
+  it later.
+- Files sent to his PC with `device_commit_files` gain a small content-credentials
+  chunk if they are images (the pixels are unchanged). Harmless, but it means a copied
+  image will not match its checksum.
