@@ -1,0 +1,50 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_alpha;
+
+// A sapling: two crossed cards, each showing a picture of the real plant from one side
+// (baked by the gallery's --bake-saplings). custom.r is which sapling, custom.g its tint.
+// UV2.x says which of the two cards a vertex belongs to, and so which view it shows.
+
+global uniform float wind_gust;
+uniform sampler2D card_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 grid = vec2(6.0, 2.0);
+uniform vec2 wind_dir = vec2(0.82, 0.57);
+// Beyond this distance a sapling is not drawn; it shrinks into the ground just before.
+uniform float reach = 100.0;
+
+varying float v_tint;
+
+void vertex() {
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	float phase = origin.x * 0.61 + origin.z * 0.43;
+	vec3 local_wind = normalize(vec3(wind_dir.x, 0.0, wind_dir.y) * mat3(MODEL_MATRIX));
+	float h = max(VERTEX.y, 0.0);
+	float pulse = 0.5 + 0.5 * sin(TIME * 1.3 + phase) * sin(TIME * 0.41 + phase * 1.7);
+	VERTEX += local_wind * (h * h * 0.05 * wind_gust * pulse);
+	VERTEX.xz += vec2(sin(TIME * 2.6 + phase), cos(TIME * 2.1 + phase)) * (0.012 * h * wind_gust);
+	// Shade as one rounded little tree rather than two flat cards.
+	NORMAL = normalize(vec3(VERTEX.x * 1.4, 0.55, VERTEX.z * 1.4));
+	UV = vec2((floor(INSTANCE_CUSTOM.r + 0.5) + UV.x) / grid.x, (UV2.x + UV.y) / grid.y);
+	v_tint = INSTANCE_CUSTOM.g;
+	VERTEX *= 1.0 - smoothstep(reach * 0.8, reach, distance(origin, CAMERA_POSITION_WORLD));
+}
+
+void fragment() {
+	// The engine turns normals round on the back of a two-sided surface; turn them back.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	vec4 t = texture(card_tex, UV);
+	vec3 col = t.rgb * mix(0.84, 1.12, v_tint);
+	col *= mix(vec3(1.05, 1.0, 0.9), vec3(0.94, 1.0, 1.06), fract(v_tint * 7.31));
+	ALBEDO = col;
+	float lod = textureQueryLod(card_tex, UV).x;
+	ALPHA = t.a * (1.0 + max(lod, 0.0) * 0.4);
+	// A flat picture does not hold up with the camera right inside it: thin it out
+	// over the last metre and a bit, so that running through one does not fill the view.
+	ALPHA *= smoothstep(0.35, 1.3, length(VERTEX));
+	ALPHA_SCISSOR_THRESHOLD = 0.4;
+	ROUGHNESS = 0.65;
+	SPECULAR = 0.3;
+	BACKLIGHT = col * 0.45;
+}

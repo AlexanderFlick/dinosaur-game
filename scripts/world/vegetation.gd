@@ -12,11 +12,15 @@ const TREE_NEAR := 115.0
 ## Half the width of the band over which the two cross-fade.
 const TREE_FADE := 12.0
 const ROCK_CHUNK := 128.0
-## Scanned firs are heavier, so they sit in smaller chunks and step down sooner: the
+## Scanned trees are heavier, so they sit in smaller chunks and step down sooner: the
 ## full model up close, a light model in the middle distance, then a flat card.
-const FIR_CHUNK := 32.0
-const FIR_NEAR := 46.0
-const FIR_MID := 130.0
+const SCAN_CHUNK := 32.0
+const SCAN_NEAR := 46.0
+const SCAN_MID := 130.0
+## Saplings are small enough to drop altogether beyond this distance. They are only
+## four triangles each, so they sit in big chunks and shrink away one by one in the shader.
+const SAPLING_REACH := 100.0
+const SAPLING_CHUNK := 96.0
 const HASH_CELL := 10.0
 ## Height of the tallest blade in a clump before per-plant and per-patch variation.
 const GRASS_HEIGHT := 0.7
@@ -51,6 +55,7 @@ func build(p_terrain: Terrain, quality: int) -> void:
 	_make_materials()
 	_build_ground_cover(quality)
 	_build_trees()
+	_build_saplings()
 	_build_rocks()
 
 
@@ -598,19 +603,32 @@ func _make_cycad(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 	return mesh
 
 
+## Firs and pines grow in their own stands. Above zero is pine country; the last term
+## blurs the border so that the two mix where they meet.
+func _stand(x: float, z: float) -> float:
+	var blur := sin(x * 12.9898 + z * 78.233) * 43758.5453
+	return sin(x * 0.013 + 1.7) * cos(z * 0.011 - 0.6) + 0.35 * sin((x + z) * 0.031) + (blur - floorf(blur) - 0.5) * 0.5
+
+
 func _build_trees() -> void:
 	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.10, 5.0)
 	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.04, 2.0)
-	var firs := TreeModels.firs()
-	# Kinds 0, 1 and 4 are the three scanned firs. Kinds 2 and 3 are generated here, each
-	# with a full and a distant level; "ends" is where a chunk steps down to the next.
-	var species := [
-		{"fir": 0, "trunk": firs[0]["trunk"], "smin": 0.75, "smax": 1.2},
-		{"fir": 1, "trunk": firs[1]["trunk"], "smin": 0.8, "smax": 1.3},
-		{"levels": [_make_tree_fern(21, treefern_mat, true), _make_tree_fern(21, treefern_mat, false)], "ends": [TREE_NEAR * 0.7], "trunk": 0.2, "smin": 0.7, "smax": 1.3},
-		{"levels": [_make_cycad(31, cycad_mat, true), _make_cycad(31, cycad_mat, false)], "ends": [TREE_NEAR * 0.55], "trunk": 0.38, "smin": 0.7, "smax": 1.5},
-		{"fir": 2, "trunk": firs[2]["trunk"], "smin": 0.8, "smax": 1.25},
-	]
+	# The scanned trees come first, in TreeModels' order (which is also their place on
+	# the sheet of cards). Two generated plants follow, each with a full and a distant
+	# level; "ends" is where a chunk steps down to the next.
+	var species: Array = TreeModels.trees().duplicate()
+	var scanned := species.size()
+	var tree_fern := scanned
+	var cycad := scanned + 1
+	species.append({"levels": [_make_tree_fern(21, treefern_mat, true), _make_tree_fern(21, treefern_mat, false)], "ends": [TREE_NEAR * 0.7], "trunk": 0.2, "smin": 0.7, "smax": 1.3})
+	species.append({"levels": [_make_cycad(31, cycad_mat, true), _make_cycad(31, cycad_mat, false)], "ends": [TREE_NEAR * 0.55], "trunk": 0.38, "smin": 0.7, "smax": 1.5})
+	# "fir:false" -> the grown firs, "pine:true" -> the young pines, and so on.
+	var choices := {}
+	for i in scanned:
+		var label := "%s:%s" % [species[i]["group"], species[i]["young"]]
+		if not choices.has(label):
+			choices[label] = []
+		(choices[label] as Array).append(i)
 	# species index -> chunk -> Array[Transform3D]
 	var buckets: Array = []
 	for s in species.size():
@@ -634,31 +652,38 @@ func _build_trees() -> void:
 			if nrm.y < 0.84:
 				continue
 			var f := terrain.forest_at(x, z)
+			# What grows here: a conifer, a tree fern, a cycad, or nothing.
 			var kind := -1
+			var in_open := false
 			if roll < f * 0.62:
 				if h < 2.0 and pick < 0.55:
-					kind = 2
-				elif pick < 0.45:
-					kind = 0
+					kind = tree_fern
 				elif pick < 0.7:
-					kind = 1
+					kind = 0
 				elif pick < 0.9:
-					kind = 2
+					kind = tree_fern
 				else:
-					kind = 3
+					kind = cycad
 			elif f < 0.3 and roll > 0.972 and x * x + z * z > 30.0 * 30.0:
-				kind = 3 if pick < 0.7 else (0 if pick < 0.85 else 2)
+				in_open = true
+				kind = cycad if pick < 0.7 else (0 if pick < 0.85 else tree_fern)
 			if kind < 0:
 				continue
-			if kind <= 1:
-				# One in four of the firs is the third, sparser tree.
-				var third := sin(x * 91.7 + z * 47.3) * 9871.3
-				if third - floorf(third) < 0.25:
-					kind = 4
+			if kind == 0:
+				# Which conifer: fir or pine by the stand it is in, and a young tree about one
+				# time in four (half the time out in the open). Which of the three shapes is
+				# decided per chunk, not per tree: neighbours then share a model and are drawn
+				# together, and each one's own turn, size and tint keep them from looking alike.
+				var age := sin(x * 91.7 + z * 47.3) * 9871.3
+				var young := age - floorf(age) < (0.5 if in_open else 0.26)
+				var pine := _stand(x, z) > 0.0
+				var options: Array = choices["%s:%s" % ["pine" if pine else "fir", young]]
+				var shape := sin(floorf((x + Terrain.HALF) / SCAN_CHUNK) * 13.1 + floorf((z + Terrain.HALF) / SCAN_CHUNK) * 77.7 + (3.3 if young else 0.0) + (1.9 if pine else 0.0)) * 5413.7
+				kind = options[mini(int((shape - floorf(shape)) * options.size()), options.size() - 1)]
 			var sp: Dictionary = species[kind]
 			var s := lerpf(sp["smin"], sp["smax"], size_roll)
 			var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, h, z))
-			var chunk := FIR_CHUNK if sp.has("fir") else TREE_CHUNK
+			var chunk := SCAN_CHUNK if kind < scanned else TREE_CHUNK
 			var key := Vector2i(floori((x + Terrain.HALF) / chunk), floori((z + Terrain.HALF) / chunk))
 			var bucket: Dictionary = buckets[kind]
 			if not bucket.has(key):
@@ -666,47 +691,83 @@ func _build_trees() -> void:
 			(bucket[key] as Array).append(xf)
 			var trunk_r: float = sp["trunk"] * s
 			_add_obstacle(x, z, trunk_r)
-			_add_cylinder(Vector3(x, h, z), trunk_r, 6.0 if kind != 3 else 1.3 * s)
+			_add_cylinder(Vector3(x, h, z), trunk_r, 6.0 if kind != cycad else 1.3 * s)
 
 	var shadows_on := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var shadows_off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var shadows_only := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	var cards := TreeModels.has_cards()
-	# chunk -> [Array of transforms, Array of which fir each one is]
+	# chunk -> [Array of transforms, Array of which tree each one is]
 	var card_lists := {}
 	for kind2 in species.size():
 		var sp2: Dictionary = species[kind2]
 		var bucket2: Dictionary = buckets[kind2]
 		for key2: Vector2i in bucket2.keys():
 			var list: Array = bucket2[key2]
-			if sp2.has("fir"):
-				var fir: Dictionary = firs[sp2["fir"]]
-				var tag := "%d_%d_%d" % [kind2, key2.x, key2.y]
+			var tag := "%d_%d_%d" % [kind2, key2.x, key2.y]
+			if kind2 < scanned:
 				# Close up: the full model, with the light model standing in for its shadow.
-				_add_batch("Trees_" + tag, list, fir["near"], 0.0, FIR_NEAR, true, shadows_off, 5.0)
-				_add_batch("TreeShadows_" + tag, list, fir["mid"], 0.0, FIR_NEAR, true, shadows_only, 5.0)
-				_add_batch("TreesMid_" + tag, list, fir["mid"], FIR_NEAR, FIR_MID if cards else 0.0, true, shadows_on, 5.0 if not cards else 9.0)
+				_add_batch("Trees_" + tag, list, sp2["near"], 0.0, SCAN_NEAR, true, shadows_off, 5.0)
+				_add_batch("TreeShadows_" + tag, list, sp2["mid"], 0.0, SCAN_NEAR, true, shadows_only, 5.0)
+				_add_batch("TreesMid_" + tag, list, sp2["mid"], SCAN_NEAR, SCAN_MID if cards else 0.0, true, shadows_on, 9.0 if cards else 5.0)
 				if not card_lists.has(key2):
 					card_lists[key2] = [[], []]
 				(card_lists[key2][0] as Array).append_array(list)
 				for i in list.size():
-					(card_lists[key2][1] as Array).append(float(sp2["fir"]))
+					(card_lists[key2][1] as Array).append(float(kind2))
 			else:
-				_add_batch("Trees_%d_%d_%d" % [kind2, key2.x, key2.y], list, sp2["levels"][0], 0.0, sp2["ends"][0], true, shadows_on, TREE_FADE)
-	# Far away every fir in a chunk is one batch of cards.
+				_add_batch("Plants_" + tag, list, sp2["levels"][0], 0.0, sp2["ends"][0], true, shadows_on, TREE_FADE)
+	# Far away every scanned tree in a chunk is one batch of cards.
 	if cards:
 		for key3: Vector2i in card_lists.keys():
-			_add_batch("TreeCards_%d_%d" % [key3.x, key3.y], card_lists[key3][0], TreeModels.card_mesh(), FIR_MID, 0.0, true, shadows_on, 9.0, card_lists[key3][1])
+			_add_batch("TreeCards_%d_%d" % [key3.x, key3.y], card_lists[key3][0], TreeModels.card_mesh(), SCAN_MID, 0.0, true, shadows_on, 9.0, card_lists[key3][1])
 	# The generated plants' distant level: no shadows, and dropped altogether further out.
-	var far_groups := [
-		{"kind": 2, "until": 280.0},
-		{"kind": 3, "until": 190.0},
-	]
-	for group: Dictionary in far_groups:
-		var sp3: Dictionary = species[group["kind"]]
-		var bucket3: Dictionary = buckets[group["kind"]]
+	for group: Array in [[tree_fern, 280.0], [cycad, 190.0]]:
+		var sp3: Dictionary = species[group[0]]
+		var bucket3: Dictionary = buckets[group[0]]
 		for key4: Vector2i in bucket3.keys():
-			_add_batch("TreesFar_%d_%d_%d" % [group["kind"], key4.x, key4.y], bucket3[key4], sp3["levels"][1], sp3["ends"][0], group["until"], true, shadows_off, TREE_FADE)
+			_add_batch("PlantsFar_%d_%d_%d" % [group[0], key4.x, key4.y], bucket3[key4], sp3["levels"][1], sp3["ends"][0], group[1], true, shadows_off, TREE_FADE)
+
+
+## Knee-high fir and pine saplings through the forest and along its edges. Each is two
+## crossed pictures of a real sapling, so a whole chunk of them is one small batch.
+func _build_saplings() -> void:
+	if not TreeModels.has_saplings():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain.world_seed + 300
+	# chunk -> [Array of transforms, Array of which sapling each one is]
+	var lists := {}
+	var placed := 0
+	var tries := 0
+	while placed < 3200 and tries < 60000:
+		tries += 1
+		var x := rng.randf_range(-345.0, 345.0)
+		var z := rng.randf_range(-345.0, 345.0)
+		var which := rng.randi() % 3
+		var s := rng.randf_range(0.75, 1.35)
+		var yaw := rng.randf() * TAU
+		var chance := rng.randf()
+		if x * x + z * z > 345.0 * 345.0:
+			continue
+		var h := terrain.height_at(x, z)
+		if h < Terrain.WATER_LEVEL + 0.4 or terrain.normal_at(x, z).y < 0.86:
+			continue
+		# Thickest in and around forest, a scattering in the open.
+		if chance > clampf(terrain.forest_at(x, z) * 1.5 + 0.07, 0.0, 0.9):
+			continue
+		var key := Vector2i(floori((x + Terrain.HALF) / SAPLING_CHUNK), floori((z + Terrain.HALF) / SAPLING_CHUNK))
+		if not lists.has(key):
+			lists[key] = [[], []]
+		(lists[key][0] as Array).append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, h, z)))
+		(lists[key][1] as Array).append(float(which + (3 if _stand(x, z) > 0.0 else 0)))
+		placed += 1
+	var mesh := TreeModels.sapling_mesh()
+	(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("reach", SAPLING_REACH)
+	# A chunk is dropped once even its nearest corner is out of reach. No shadows: they
+	# stand in grass that casts none either.
+	for key2: Vector2i in lists.keys():
+		_add_batch("Saplings_%d_%d" % [key2.x, key2.y], lists[key2][0], mesh, 0.0, SAPLING_REACH + SAPLING_CHUNK * 0.75, true, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 0.0, lists[key2][1])
 
 
 ## One batch of instances, shown while the camera is between `from` and `to` metres from

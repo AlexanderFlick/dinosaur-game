@@ -7,6 +7,8 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_a
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_disable;
+// Multiplies the scanned colour (TreeModels.SHADES).
+uniform vec3 shade : source_color = vec3(1.0);
 
 void vertex() {
 	VERTEX = tree_sway(VERTEX, MODEL_MATRIX, 1.0);
@@ -20,7 +22,7 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	vec4 t = texture(albedo_tex, UV);
-	vec3 col = tree_tint(t.rgb, v_tint);
+	vec3 col = tree_tint(t.rgb * shade, v_tint);
 	ALBEDO = mix(col, NORMAL * 0.5 + 0.5, bake_normals);
 	// Needles get thinner in the smaller copies of the texture used far away; make up for it.
 	float lod = textureQueryLod(albedo_tex, UV).x;

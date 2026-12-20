@@ -4,12 +4,13 @@ render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_schli
 // A distant tree as one flat card that turns to face the camera. The card shows a
 // picture of the real tree (baked by the gallery's --bake-cards), with a second picture
 // of its surface directions so that the scene's light still falls on it properly.
-// Each instance: custom.r is which tree in the sheet, custom.g its tint.
+// Each instance: custom.r is which tree in the sheet (counted along the rows),
+// custom.g its tint.
 
 global uniform float wind_gust;
 uniform sampler2D card_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D card_normals : source_color, filter_linear_mipmap, repeat_disable;
-uniform float columns = 3.0;
+uniform vec2 grid = vec2(6.0, 2.0);
 uniform vec2 wind_dir = vec2(0.82, 0.57);
 
 varying float v_tint;
@@ -36,7 +37,8 @@ void vertex() {
 	// Make sure "out" points at the viewer rather than away.
 	v_out *= sign(v_out.z + 0.0001);
 	NORMAL = v_out;
-	UV = vec2((floor(INSTANCE_CUSTOM.r + 0.5) + UV.x) / columns, UV.y);
+	float slot = floor(INSTANCE_CUSTOM.r + 0.5);
+	UV = vec2((mod(slot, grid.x) + UV.x) / grid.x, (floor(slot / grid.x) + UV.y) / grid.y);
 	v_tint = INSTANCE_CUSTOM.g;
 }
 

@@ -13,8 +13,8 @@ project layout and where to tune things. Read it first.
   motion, so ask before reworking it).
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks.
-- Real models instead of generated ones. The Poly Haven fir is in (see below); he
-  liked those trees, so more from Poly Haven is welcome. Dinosaur models later.
+- Real models instead of generated ones. Poly Haven's firs, pines, young trees and
+  saplings are in (see below); he liked those trees. Dinosaur models later.
 - Pack behaviour is something he wants to work on but has not specified. Ask what he
   wants before changing it.
 
@@ -44,6 +44,8 @@ Nothing counts as working until it has been run. In order:
    - `--perf` prints triangles and draw calls from eight fixed viewpoints
      (`--perf=<dir>` also saves the views). Use it before and after any change that
      could affect cost.
+   - `--trees=<dir> --mood=4` lines up every scanned tree at each level in neutral
+     light, with close-ups (`--view=<name>` for one view).
    - A real first-person playthrough with screenshots:
      `godot --path . --rendering-driver vulkan --resolution 960x540 --fixed-fps 6 -- --autotest=/tmp/shots --quality=2`
 4. Read the screenshots yourself before saying a visual change works.
@@ -68,18 +70,23 @@ The smoke test writes its save to `user://autotest_profile.json`, never the real
 
 ## What the world costs (High preset, average of eight views)
 
-About 1.85M triangles in the main view and 1.45M in the shadow pass, 880 draw calls,
-with the scanned firs in. Before any distance work it was 3.4M and 7.7M with 514 draw
-calls. The map holds about 1,780 trees, of which about 1,020 are firs. Draw calls are
-the number to watch now: every fir chunk is several batches. Frame rate on a real
-graphics card has not been measured.
+About 1.81M triangles in the main view and 1.28M in the shadow pass, 867 draw calls
+(1,222 in the worst view), with every scanned tree and the saplings in. Before any
+distance work it was 3.4M and 7.7M with 514 draw calls; with only the firs scanned it
+was 1.85M, 1.45M and 880. The map holds about 1,780 trees, of which 1,018 are scanned
+(501 firs, 253 pines, 166 young firs, 98 young pines), and 3,200 saplings. Draw calls
+are the number to watch now: every chunk of scanned trees is several batches. Frame
+rate on a real graphics card has not been measured.
 
 ## Scanned trees
 
-The fir is done: three trees from Poly Haven's `fir_tree_01` (CC0), each with a close-up
-model, a middle-distance model and a baked card. `assets/trees/README.md` has the whole
-recipe and the reasons behind it; `tools/trees/` has the scripts. Read that before
-touching the trees. Things that cost time the first time:
+All the conifers are Poly Haven scans (CC0): `fir_tree_01`, `pine_tree_01`,
+`fir_sapling_medium` and `pine_sapling_medium` as trees with a close-up model, a
+middle-distance model and a baked card each (twelve trees: `TREES` in
+`scripts/world/tree_models.gd`), and `fir_sapling` and `pine_sapling_small` as
+crossed-card saplings. `assets/trees/README.md` has the whole recipe and the reasons
+behind it; `tools/trees/` has the scripts. Read that before touching the trees. Things
+that cost time the first time:
 
 - Poly Haven's network hosts are `api.polyhaven.com` (catalogue and file lists, for
   example `https://api.polyhaven.com/files/<id>`) and `dl.polyhaven.org` (downloads). A
@@ -91,11 +98,31 @@ touching the trees. Things that cost time the first time:
 - Do not collapse-decimate the branches (stray triangles) and do not decimate foliage
   after setting its normals (they are lost).
 - Export from Blender with `export_materials='EXPORT'` or the surfaces arrive unnamed.
-- After adding assets, import once, then set the `.import` files (VRAM compression and
-  mipmaps for textures, no automatic LODs for models) and import again. Commit them.
-- Other Pine Forest models that would go in the same way: `pine_tree_01` (17.4M
-  triangles, 571 MB .blend), `fir_sapling`, `pine_sapling_small`, `tree_stump_01`,
-  `tree_stump_02`. Poly Haven has no tree ferns, cycads or araucarias.
+- After adding assets, import once, run `tools/trees/set_import_options.py assets/trees`
+  (VRAM compression and mipmaps for textures, no automatic LODs for models), and import
+  again. Commit the `.import` files, written by Godot 4.7 (what Alex runs): 4.6 writes
+  them differently, so test 4.6 on a copy of the project, not in the repo.
+- The pine's foliage texture also holds cones and bare stems as solid areas right up
+  against the needle sprays. Put on plain rectangles, those show as blocks in every
+  card's corners; `prep_textures.py` clears them out.
+- What fills the transparent part of a foliage texture decides the tree's colour at a
+  distance, because the small copies of the texture are mostly that fill. It has to be
+  the average needle colour nearby. Check the colour of the baked cards against the
+  close-up model, not just the close-up.
+- Foliage far away is drawn from those small copies, where thin needles have blurred
+  into an even haze; with a cut-out threshold a card then shows as a solid blob or not
+  at all. A 960x540 software render exaggerates this next to what Alex sees. Render a
+  close-up at 1920x1080 before judging foliage.
+- The small saplings have no lighter versions and are individual needles (100k
+  triangles and more), so they are baked to cards from the full models in `dev_bake/`
+  (git-ignored). A card cannot resolve needles a millimetre wide; up close a sapling is
+  soft, and the shader thins it out in the last metre.
+- Draw calls: each (tree shape, chunk) pair is a batch of several draws. With the shape
+  chosen per tree, and the saplings in 32 m chunks casting shadows, the count was 1,110.
+  Choosing the shape per chunk, and putting the saplings in 96 m chunks without shadows,
+  brought it to 867. Keep an eye on this when adding kinds.
+- Still to bring in from the same set: `tree_stump_01`, `tree_stump_02`. Poly Haven has
+  no tree ferns, cycads or araucarias.
 - Blender runs headless: `apt install blender python3-numpy`, then
   `blender -b --disable-autoexec file.blend --python script.py -- args`.
 

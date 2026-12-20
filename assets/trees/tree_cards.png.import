@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bnhskbt8y8k7f"
-path.s3tc="res://.godot/imported/fir_cards.png-9c398b9fc09b8a5e4bb051bc25069749.s3tc.ctex"
+uid="uid://dd6vvyae72pfd"
+path.s3tc="res://.godot/imported/tree_cards.png-bd750f37750a8bfb76018e53c1d92787.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/trees/fir/fir_cards.png"
-dest_files=["res://.godot/imported/fir_cards.png-9c398b9fc09b8a5e4bb051bc25069749.s3tc.ctex"]
+source_file="res://assets/trees/tree_cards.png"
+dest_files=["res://.godot/imported/tree_cards.png-bd750f37750a8bfb76018e53c1d92787.s3tc.ctex"]
 
 [params]
 

@@ -4,3 +4,5 @@
 *.translation
 export_presets.cfg
 .DS_Store
+# Full-size source models used only for baking (see assets/trees/README.md)
+/dev_bake/

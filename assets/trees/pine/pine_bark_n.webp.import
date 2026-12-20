@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cpkgyqir5wp76"
-path.s3tc="res://.godot/imported/fir_cards_n.png-3d027ea838a9086b69cbd736a9e89ac2.s3tc.ctex"
+uid="uid://dw35pmhkq7ajn"
+path.s3tc="res://.godot/imported/pine_bark_n.webp-6421d8ded97612c5e2d0890a059c1618.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/trees/fir/fir_cards_n.png"
-dest_files=["res://.godot/imported/fir_cards_n.png-3d027ea838a9086b69cbd736a9e89ac2.s3tc.ctex"]
+source_file="res://assets/trees/pine/pine_bark_n.webp"
+dest_files=["res://.godot/imported/pine_bark_n.webp-6421d8ded97612c5e2d0890a059c1618.s3tc.ctex"]
 
 [params]
 
@@ -22,7 +22,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

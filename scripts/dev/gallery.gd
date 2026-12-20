@@ -24,6 +24,10 @@ func _ready() -> void:
 		await _bake_cards(String(args["bake-cards"]))
 		get_tree().quit()
 		return
+	if args.has("bake-saplings"):
+		await _bake_saplings(String(args["bake-saplings"]))
+		get_tree().quit()
+		return
 	var t0 := Time.get_ticks_msec()
 	terrain = Terrain.new()
 	add_child(terrain)
@@ -69,7 +73,7 @@ func _ready() -> void:
 	elif args.has("perf"):
 		_run_perf(origin, String(args["perf"]))
 	elif args.has("trees"):
-		_run_trees(String(args["trees"]), origin)
+		_run_trees(String(args["trees"]), origin, int(args.get("mood", 0)), String(args.get("view", "")))
 
 
 func _exit_tree() -> void:
@@ -120,72 +124,119 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## One wide shot and one ground-level shot per mood.
-## --bake-cards=<dir> renders the picture each distant fir is drawn with: every fir from
-## the side with no lighting, once in colour and once with its surface directions as
-## colour, into two sheets. Copy them to assets/trees/fir/ after checking them.
+## --bake-cards=<dir> renders the picture each distant tree is drawn with: every scanned
+## tree from the side with no lighting, once in colour and once with its surface
+## directions as colour, into two sheets. Copy them to assets/trees/ after checking them.
 func _bake_cards(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	RenderingServer.global_shader_parameter_set("wind_gust", 0.0)
-	var firs := TreeModels.firs()
+	var trees := TreeModels.trees()
 	var slot := Vector2i(512, 1024)
 	for pass_name: String in ["colour", "normals"]:
-		for m in TreeModels.fir_materials():
+		for m: ShaderMaterial in TreeModels.materials():
 			m.set_shader_parameter("bake_normals", 1.0 if pass_name == "normals" else 0.0)
-		var sheet := Image.create(slot.x * firs.size(), slot.y, false, Image.FORMAT_RGBA8)
-		for i in firs.size():
-			var vp := SubViewport.new()
-			# Twice the size, then scaled down, for smooth edges.
-			vp.size = slot * 2
-			vp.transparent_bg = true
-			vp.own_world_3d = true
-			vp.msaa_3d = Viewport.MSAA_4X
-			vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
-			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-			add_child(vp)
-			var tree := MeshInstance3D.new()
-			tree.mesh = firs[i]["near"]
-			vp.add_child(tree)
-			var shot := Camera3D.new()
-			shot.projection = Camera3D.PROJECTION_ORTHOGONAL
-			shot.size = TreeModels.CARD_HEIGHT
-			shot.near = 1.0
-			shot.far = 200.0
-			shot.position = Vector3(0.0, TreeModels.CARD_BOTTOM + TreeModels.CARD_HEIGHT * 0.5, 80.0)
-			vp.add_child(shot)
-			shot.make_current()
-			for f in 4:
-				await get_tree().process_frame
-			await RenderingServer.frame_post_draw
-			var img := vp.get_texture().get_image()
-			img.convert(Image.FORMAT_RGBA8)
-			img.resize(slot.x, slot.y, Image.INTERPOLATE_LANCZOS)
-			sheet.blit_rect(img, Rect2i(Vector2i.ZERO, slot), Vector2i(slot.x * i, 0))
-			vp.queue_free()
-		var out := dir.path_join("fir_cards.png" if pass_name == "colour" else "fir_cards_n.png")
+		var sheet := Image.create(slot.x * TreeModels.CARD_COLUMNS, slot.y * TreeModels.CARD_ROWS, false, Image.FORMAT_RGBA8)
+		for i in trees.size():
+			var img := await _side_view(trees[i]["near"], slot, TreeModels.CARD_HEIGHT, TreeModels.CARD_BOTTOM, 0.0)
+			sheet.blit_rect(img, Rect2i(Vector2i.ZERO, slot), Vector2i(slot.x * (i % TreeModels.CARD_COLUMNS), slot.y * (i / TreeModels.CARD_COLUMNS)))
+		var out := dir.path_join("tree_cards.png" if pass_name == "colour" else "tree_cards_n.png")
 		sheet.save_png(out)
 		print("baked ", out)
-	for m in TreeModels.fir_materials():
+	for m: ShaderMaterial in TreeModels.materials():
 		m.set_shader_parameter("bake_normals", 0.0)
 
 
-## --trees=<dir> lines the three firs up at each level of detail, for comparing them.
-func _run_trees(dir: String, origin: Vector3) -> void:
+## --bake-saplings=<dir> renders the two pictures each sapling is made of, from Poly
+## Haven's full sapling models. Those are not in the repo: put them in res://dev_bake/
+## first (assets/trees/README.md says how). Copy the sheet to assets/trees/.
+func _bake_saplings(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
+	RenderingServer.global_shader_parameter_set("wind_gust", 0.0)
+	var names := ["fir_sapling_a", "fir_sapling_b", "fir_sapling_c", "pine_sapling_small_a", "pine_sapling_small_b", "pine_sapling_small_c"]
+	var slot := Vector2i(768, 1152)
+	var sheet := Image.create(slot.x * names.size(), slot.y * 2, false, Image.FORMAT_RGBA8)
+	for i in names.size():
+		var kind := "fir_sapling" if i < 3 else "pine_sapling_small"
+		var mats := {
+			"bark": TreeModels.bark_material(load("res://dev_bake/%s_bark.webp" % kind)),
+			"twig": TreeModels.twig_material(load("res://dev_bake/%s_twig.webp" % kind)),
+		}
+		if i >= 3:
+			# The same correction the grown pines get.
+			(mats["twig"] as ShaderMaterial).set_shader_parameter("shade", TreeModels.SHADES["twig:pine"])
+		var mesh := TreeModels.load_mesh("res://dev_bake/%s.glb" % names[i], mats)
+		for view in 2:
+			var img := await _side_view(mesh, slot, TreeModels.SAPLING_HEIGHT, TreeModels.SAPLING_BOTTOM, view * PI * 0.5)
+			sheet.blit_rect(img, Rect2i(Vector2i.ZERO, slot), Vector2i(slot.x * i, slot.y * view))
+	var out := dir.path_join("sapling_cards.webp")
+	sheet.save_webp(out, true, 0.92)
+	print("baked ", out)
+
+
+## One mesh seen square-on from the side with no lighting, on a clear background. The
+## picture is `height` metres tall starting at `bottom`; `turn` spins the mesh first.
+func _side_view(mesh: Mesh, slot: Vector2i, height: float, bottom: float, turn: float) -> Image:
+	var vp := SubViewport.new()
+	# Twice the size, then scaled down, for smooth edges.
+	vp.size = slot * 2
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var tree := MeshInstance3D.new()
+	tree.mesh = mesh
+	tree.rotation.y = turn
+	vp.add_child(tree)
+	var shot := Camera3D.new()
+	shot.projection = Camera3D.PROJECTION_ORTHOGONAL
+	shot.size = height
+	shot.near = 1.0
+	shot.far = 200.0
+	shot.position = Vector3(0.0, bottom + height * 0.5, 80.0)
+	vp.add_child(shot)
+	shot.make_current()
+	for f in 4:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	img.convert(Image.FORMAT_RGBA8)
+	img.resize(slot.x, slot.y, Image.INTERPOLATE_LANCZOS)
+	vp.queue_free()
+	return img
+
+
+## --trees=<dir> lines the scanned trees up at each level of detail, for comparing them:
+## the grown trees in one row and the young ones in another. --mood=<n> picks the light
+## and --view=<grown|young|pine_close|young_close|saplings_close> takes just that view.
+func _run_trees(dir: String, origin: Vector3, mood: int, only_view: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	atmosphere.set_mood(mood, 0.0)
+	for i in 12:
+		await get_tree().process_frame
 	for b in bodies:
 		b.visible = false
-	var firs := TreeModels.firs()
+	var trees := TreeModels.trees()
 	var spots: Array[Vector3] = []
-	for i in firs.size():
-		spots.append(terrain.snap(origin + Vector3(-9.0 + 9.0 * i, 0.0, -24.0)))
+	var grown := 0
+	var young := 0
+	for i in trees.size():
+		if trees[i]["young"]:
+			spots.append(terrain.snap(origin + Vector3(-20.0 + 8.0 * young, 0.0, 60.0)))
+			young += 1
+		else:
+			spots.append(terrain.snap(origin + Vector3(-25.0 + 10.0 * grown, 0.0, -30.0)))
+			grown += 1
 	var sets := {"near": [], "mid": [], "card": []}
-	for i in firs.size():
+	for i in trees.size():
 		for level: String in sets.keys():
 			if level == "card" and not TreeModels.has_cards():
 				continue
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
-			mm.mesh = TreeModels.card_mesh() if level == "card" else firs[i][level]
+			mm.mesh = TreeModels.card_mesh() if level == "card" else trees[i][level]
 			mm.instance_count = 1
 			mm.set_instance_transform(0, Transform3D(Basis.IDENTITY, spots[i]))
 			mm.set_instance_custom_data(0, Color(float(i), 0.5, 0.0, 1.0))
@@ -195,10 +246,15 @@ func _run_trees(dir: String, origin: Vector3) -> void:
 			add_child(mmi)
 			(sets[level] as Array).append(mmi)
 	var views := [
-		["lineup", origin + Vector3(0.0, 7.0, 6.0), origin + Vector3(0.0, 8.5, -24.0)],
-		["far", origin + Vector3(0.0, 5.0, 70.0), origin + Vector3(0.0, 8.0, -24.0)],
-		["close", spots[0] + Vector3(2.5, 1.6, 4.5), spots[0] + Vector3(0.0, 5.5, 0.0)],
+		["grown", origin + Vector3(0.0, 8.0, 14.0), origin + Vector3(0.0, 9.0, -30.0)],
+		["young", origin + Vector3(0.0, 5.0, 28.0), origin + Vector3(0.0, 4.5, 60.0)],
+		["pine_close", spots[3] + Vector3(3.0, 1.6, 5.0), spots[3] + Vector3(0.0, 7.0, 0.0)],
+		["young_close", spots[6] + Vector3(2.0, 1.5, 6.0), spots[6] + Vector3(0.0, 3.5, 0.0)],
 	]
+	# And the saplings as the game plants them: the thickest patch near the start.
+	var patch := _sapling_patch(origin)
+	if patch != Vector3.INF:
+		views.append(["saplings_close", patch + Vector3(-2.4, 1.0, -2.6), patch + Vector3(0.0, 0.6, 0.0)])
 	for level: String in sets.keys():
 		if (sets[level] as Array).is_empty():
 			continue
@@ -206,6 +262,10 @@ func _run_trees(dir: String, origin: Vector3) -> void:
 			for node: MultiMeshInstance3D in sets[other]:
 				node.visible = other == level
 		for v: Array in views:
+			if level != "near" and String(v[0]).ends_with("close"):
+				continue
+			if only_view != "" and only_view != String(v[0]):
+				continue
 			cam.position = v[1]
 			cam.look_at(v[2], Vector3.UP)
 			veg.set_focus(cam.position)
@@ -215,6 +275,30 @@ func _run_trees(dir: String, origin: Vector3) -> void:
 			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%s.png" % [String(v[0]), level]))
 			print("shot ", level, " ", v[0])
 	get_tree().quit()
+
+
+## Where saplings stand closest together within 150 m of `origin` (INF if there are none).
+func _sapling_patch(origin: Vector3) -> Vector3:
+	var spots: Array[Vector3] = []
+	for child in veg.get_children():
+		var mmi := child as MultiMeshInstance3D
+		if mmi == null or not String(mmi.name).begins_with("Saplings_"):
+			continue
+		for i in mmi.multimesh.instance_count:
+			var at := mmi.multimesh.get_instance_transform(i).origin
+			if at.distance_to(origin) < 150.0:
+				spots.append(at)
+	var best := Vector3.INF
+	var most := 1
+	for a in spots:
+		var near := 0
+		for b in spots:
+			if a.distance_squared_to(b) < 36.0:
+				near += 1
+		if near > most:
+			most = near
+			best = a
+	return best
 
 
 ## --perf prints what the renderer draws from fixed viewpoints: triangles and draw calls
@@ -255,6 +339,16 @@ func _run_perf(origin: Vector3, dir: String) -> void:
 		totals[kind] = row
 	for kind: String in totals.keys():
 		print("PERF map holds %-8s %4d batches  %6d instances  %9d tris" % [kind, totals[kind][0], totals[kind][1], totals[kind][2]])
+	# How many of each scanned tree there are.
+	var counts := {}
+	for child in veg.get_children():
+		var trees := child as MultiMeshInstance3D
+		var parts := String(child.name).split("_")
+		if trees == null or parts[0] != "Trees":
+			continue
+		var group: String = TreeModels.TREES[int(parts[1])]["dir"]
+		counts[group] = int(counts.get(group, 0)) + trees.multimesh.instance_count
+	print("PERF scanned trees: ", counts)
 	var spots := [["open", origin], ["forest", forest]]
 	var total_vis := 0
 	var total_shadow := 0

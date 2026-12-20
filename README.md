@@ -4,8 +4,9 @@ A first-person velociraptor game for Godot 4. You run, leap and pounce as a rapt
 head of a pack that flows around you like a shoal, and hunt other dinosaurs together.
 
 Almost everything is generated in code: terrain, sky, grass, ferns, dinosaurs and their
-animation. The fir trees are the exception: they are scanned trees from Poly Haven, cut
-down for the game (see [Realism and assets](#realism-and-assets)). Sound is switched off
+animation. The conifers are the exception: the firs, the pines and their saplings are
+scanned trees from Poly Haven, cut down for the game (see
+[Realism and assets](#realism-and-assets)). Sound is switched off
 for now (see [Sound](#sound)).
 
 ## Running it
@@ -55,8 +56,10 @@ shakes you off.
   of four abilities (Rally Roar, Air Twist, Blood Rush, Ambush); pack size and whether
   packmates vary. Saved to `user://raptor_profile.json`.
 - **World**: a 768 m seeded map with hills, ridges, rivers, forest and a ring of
-  snow-capped mountains. The forest is about a thousand scanned firs (three different
-  trees, each turned and scaled at random) with generated tree ferns and cycads.
+  snow-capped mountains. The forest is about a thousand scanned conifers: some 500
+  firs and 250 pines growing in their own stands, 260 young trees among them, and 3,200
+  knee-high saplings underneath (twelve different trees and six saplings, each turned
+  and scaled at random), with generated tree ferns and cycads.
 - **Grass**: long blades in clumps, after the fields in Ghost of Tsushima. The whole
   field leans downwind, gusts cross it as moving bands of flattened, lighter grass,
   patches grow taller or drier than others, and it parts around the player. Storm light
@@ -88,7 +91,7 @@ scripts/
   ui/                       HUD and the menu / customization screen
   dev/                      gallery and the scripted smoke test
 shaders/                    sky, terrain, ground cover, fronds, trees, skin, feathers, water
-assets/trees/               the scanned firs: models, textures, and how they were made
+assets/trees/               the scanned firs and pines: models, textures, and how they were made
 tools/trees/                scripts that cut Poly Haven's trees down (Blender and Python)
 ```
 
@@ -106,7 +109,12 @@ tools/trees/                scripts that cut Poly Haven's trees down (Blender an
   (density, reach, `flow` for how far it lies over, colours) and `GRASS_HEIGHT` at the
   top of that file. Blade shape is in `_make_grass_levels()`.
 - **How far detail reaches**: `TREE_NEAR` and the `level_ends` of each ground-cover
-  layer, in the same file.
+  layer, in the same file. For the scanned trees: `SCAN_NEAR`, `SCAN_MID` and
+  `SAPLING_REACH`.
+- **Trees**: `_build_trees()` in the same file decides what grows where (`_stand()` is
+  the map of fir country and pine country; one conifer in four is a young tree).
+  `_build_saplings()` sets how many saplings there are. Tree sizes are `smin`/`smax` in
+  `TREES`, and the pine's colour is `SHADES`, both in `scripts/world/tree_models.gd`.
 - **Moods**: `MOODS` at the top of `scripts/world/atmosphere.gd`. Each mood is one
   dictionary of colours and numbers; copy one to add another. The sky itself is painted
   in `shaders/sky.gdshader`.
@@ -114,8 +122,9 @@ tools/trees/                scripts that cut Poly Haven's trees down (Blender an
 ## Realism and assets
 
 The request for this game was "hyper realistic". This build gets there in behaviour
-(momentum, pack tactics, animals that react), in lighting, and now in the fir trees,
-which are scans of real trees (Fir Tree 01 from Poly Haven, licence CC0). The dinosaurs
+(momentum, pack tactics, animals that react), in lighting, and now in the conifers,
+which are scans of real trees (Poly Haven's "Pine Forest" set, licence CC0: grown firs
+and pines, young ones, and knee-high saplings). The dinosaurs
 are still procedural meshes with procedural animation, which reads as stylised up
 close, and so are the tree ferns and cycads. Photoreal animals need authored models, textures and animation. The code is
 arranged so those can be dropped in without touching gameplay:
@@ -125,8 +134,8 @@ arranged so those can be dropped in without touching gameplay:
   model and an `AnimationTree` that reads the same values.
 - `AudioBank.streams` maps sound names to streams. Replace any entry with a recording.
   (Sound is currently off; see [Sound](#sound).)
-- The firs show how a scanned model goes in (`assets/trees/README.md`). Tree ferns,
-  cycads, ferns and rocks are still generated meshes in `vegetation.gd`.
+- The firs and pines show how a scanned model goes in (`assets/trees/README.md`). Tree
+  ferns, cycads, ferns and rocks are still generated meshes in `vegetation.gd`.
 
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
@@ -141,10 +150,15 @@ according to where the player is:
   the camera are skipped. Cells step down in detail with distance (blades with fewer
   triangles, then half as many, wider blades), and a small extra grid thickens the grass
   in the few metres around the player. Only nearby ferns cast shadows.
-- **Firs** are grouped in 32 m chunks and have three levels: the full model within
-  about 46 m, a light model out to about 130 m, and beyond that a flat card that turns
-  to face the camera. Levels cross-fade. Up close the light model stands in for the
-  full one's shadow, which costs far less and looks the same on the ground.
+- **Firs and pines** (grown and young) are grouped in 32 m chunks and have three levels:
+  the full model within about 46 m, a light model out to about 130 m, and beyond that a
+  flat card that turns to face the camera. Levels cross-fade. Up close the light model
+  stands in for the full one's shadow, which costs far less and looks the same on the
+  ground. Which of a tree's three shapes is used is chosen per chunk, so neighbours
+  share a model and are drawn in one go; each tree's own turn, size and tint keep them
+  from looking alike.
+- **Saplings** are two crossed pictures each (four triangles), in 96 m chunks. They
+  shrink into the ground at about 100 m and thin out when the camera is inside them.
 - **Tree ferns and cycads** (still generated) are in 64 m chunks with a full and a
   distant level. They stop casting shadows far away and are dropped in the distance.
 - **Rocks** are in chunks too, so the ones out of view or out of shadow range are skipped.
@@ -153,8 +167,8 @@ according to where the player is:
   camera.
 
 The levels are set up in `_build_trees()` in `vegetation.gd`, and the scanned models are
-loaded by `scripts/world/tree_models.gd`. `assets/trees/README.md` explains how the firs
-were made from Poly Haven's files and how to add another tree.
+loaded by `scripts/world/tree_models.gd`. `assets/trees/README.md` explains how the trees
+were made from Poly Haven's files and how to add another one.
 
 To see what a change costs, the gallery prints triangles and draw calls from eight
 fixed viewpoints:
@@ -184,9 +198,10 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
-- **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders the three firs at each
-  level of detail from the same viewpoints. `--bake-cards=C:/tmp/cards` re-makes the
-  pictures used for distant firs.
+- **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at
+  each level of detail from the same viewpoints, with close-ups of a pine, a young fir
+  and a patch of saplings. Add `--mood=4` for neutral light. `--bake-cards=C:/tmp/cards`
+  re-makes the pictures used for distant trees.
 - **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
 
   ```
@@ -198,8 +213,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 ## Not built yet
 
 - Authored models and animation (see above), and recorded sound.
-- More scanned plants. Poly Haven also has a pine, saplings and stumps that would go
-  in the same way as the fir. It has no tree ferns or cycads.
+- More scanned plants. Poly Haven also has two tree stumps that would go in the same
+  way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
 - Rain, and a true day/night clock (the moods are fixed looks, not times of day).
