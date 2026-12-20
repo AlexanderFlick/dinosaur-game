@@ -1,12 +1,23 @@
 class_name Vegetation
 extends Node3D
 ## Plants and rocks. All meshes are generated in code:
-##  - horsetail/grass tufts and ferns are "wrapped" tiles that follow the player (see foliage shader)
-##  - trees and rocks are static MultiMeshes split into chunks so they cull well
+##  - grass and ferns are a grid of cells that follows the player, with detail by distance
+##  - trees and rocks are static MultiMeshes in chunks; trees step down in detail with distance
+## Nothing here is drawn at full detail unless it is near the player and in view.
 ## Also owns the trunk/rock colliders and a spatial hash of obstacles for AI steering.
 
-const TREE_CHUNK := 128.0
+const TREE_CHUNK := 64.0
+## Chunks of trees nearer than this are drawn in full; beyond it, in their distant form.
+const TREE_NEAR := 115.0
+## Half the width of the band over which the two cross-fade.
+const TREE_FADE := 12.0
+const ROCK_CHUNK := 128.0
 const HASH_CELL := 10.0
+## Height of the tallest blade in a clump before per-plant and per-patch variation.
+const GRASS_HEIGHT := 0.7
+## Between these distances the grass thins to half as many, wider, blades.
+const GRASS_THIN_START := 30.0
+const GRASS_THIN_END := 42.0
 
 var terrain: Terrain
 var grass_mat: ShaderMaterial
@@ -18,7 +29,9 @@ var _rng := RandomNumberGenerator.new()
 var _bark_mat: StandardMaterial3D
 var _rock_mat: StandardMaterial3D
 var _collider_body: StaticBody3D
-var _wrap_mats: Array[ShaderMaterial] = []
+var _cover_mats: Array[ShaderMaterial] = []
+var _layers: Array[Dictionary] = []
+var _layout_pos := Vector3(INF, 0.0, INF)
 var _empty := PackedVector3Array()
 
 
@@ -36,9 +49,14 @@ func build(p_terrain: Terrain, quality: int) -> void:
 	_build_rocks()
 
 
+## Call every frame with the player's position (the camera's, in the gallery).
 func set_focus(pos: Vector3) -> void:
-	for m in _wrap_mats:
+	for m in _cover_mats:
 		m.set_shader_parameter("focus_pos", pos)
+	# The cells only need looking at again once the player has moved a little.
+	if absf(pos.x - _layout_pos.x) + absf(pos.z - _layout_pos.z) > 1.0:
+		_layout_pos = pos
+		_layout_cover(pos)
 
 
 ## Obstacles (x, z, radius) in the hash cell containing the point. Callers that need a
@@ -125,108 +143,319 @@ func _frond_material(root: Color, tip: Color, leaflets: float, wind: float, sway
 	return m
 
 
-func _wrap(m: ShaderMaterial, tile: float, channel: float, fade_start: float, fade_end: float) -> void:
-	m.set_shader_parameter("wrap_size", tile)
+func _cover(m: ShaderMaterial, channel: float, fade_start: float, fade_end: float) -> void:
+	m.set_shader_parameter("cover", 1.0)
 	m.set_shader_parameter("height_tex", terrain.height_tex)
 	m.set_shader_parameter("splat_tex", terrain.splat_tex)
 	m.set_shader_parameter("density_channel", channel)
 	m.set_shader_parameter("fade_start", fade_start)
 	m.set_shader_parameter("fade_end", fade_end)
-	_wrap_mats.append(m)
+	_cover_mats.append(m)
 
 
 # --------------------------------------------------------------------------- ground cover
+#
+# Grass and ferns are laid out in square cells that follow the player. Each cell is its
+# own batch, so cells behind the camera are not drawn at all, and each cell picks a level
+# of detail from how far away it is. When the player walks out of one side of the grid the
+# cells on the far side are moved round to the front.
 
 func _build_ground_cover(quality: int) -> void:
-	var grass_counts := [9000, 17000, 26000, 40000]
-	var fern_counts := [1800, 3200, 4800, 6500]
-	var grass_tile := 64.0
-	var fern_tile := 136.0
+	# Clumps of grass per square metre, and ferns per cell, for each graphics preset.
+	var grass_density: float = [3.5, 5.5, 7.5, 10.0][quality]
+	# Extra clumps per square metre in the few metres around the player, where gaps show.
+	var near_density: float = [5.0, 7.5, 10.0, 14.0][quality]
+	var fern_count: int = [45, 79, 119, 161][quality]
 
+	var wind_noise := FastNoiseLite.new()
+	wind_noise.seed = 9
+	wind_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	wind_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	wind_noise.fractal_octaves = 3
+	wind_noise.frequency = 0.011
+	var wind_tex := NoiseTexture2D.new()
+	wind_tex.width = 256
+	wind_tex.height = 256
+	wind_tex.seamless = true
+	wind_tex.noise = wind_noise
+
+	# Grass: long blades in clumps that lie over in the wind, in the manner of the
+	# fields in Ghost of Tsushima. Gusts travel across the field as bright bands.
+	var grass_cell := 16.0
+	var grass_cells := 8
+	var grass_reach := grass_cell * grass_cells * 0.5 - grass_cell * 0.5
 	grass_mat = ShaderMaterial.new()
 	grass_mat.shader = load("res://shaders/grass.gdshader")
-	grass_mat.set_shader_parameter("color_root", Color(0.03, 0.05, 0.012))
-	grass_mat.set_shader_parameter("color_tip", Color(0.19, 0.27, 0.07))
-	grass_mat.set_shader_parameter("wind_strength", 0.16)
-	grass_mat.set_shader_parameter("sway_height", 0.42)
-	grass_mat.set_shader_parameter("bend_radius", 1.5)
-	grass_mat.set_shader_parameter("up_normal", 0.75)
+	grass_mat.set_shader_parameter("color_root", Color(0.028, 0.05, 0.012))
+	grass_mat.set_shader_parameter("color_tip", Color(0.20, 0.31, 0.07))
+	grass_mat.set_shader_parameter("wind_strength", 0.05)
+	grass_mat.set_shader_parameter("sway_height", GRASS_HEIGHT)
+	grass_mat.set_shader_parameter("bend_radius", 1.8)
+	grass_mat.set_shader_parameter("up_normal", 0.45)
+	grass_mat.set_shader_parameter("flow", 0.62)
+	grass_mat.set_shader_parameter("patch_height", 0.25)
+	grass_mat.set_shader_parameter("wind_tex", wind_tex)
+	grass_mat.set_shader_parameter("thin_start", GRASS_THIN_START)
+	grass_mat.set_shader_parameter("thin_end", GRASS_THIN_END)
 	grass_mat.set_shader_parameter("world_size", Terrain.SIZE)
 	grass_mat.set_shader_parameter("grid_n", float(Terrain.N))
-	_wrap(grass_mat, grass_tile, 1.0, grass_tile * 0.36, grass_tile * 0.48)
-	var grass_mesh := _make_grass_tuft()
-	grass_mesh.surface_set_material(0, grass_mat)
-	_add_wrapped_tile("Grass", grass_mesh, grass_counts[quality], grass_tile, 0.7, 1.3, false)
+	_cover(grass_mat, 1.0, grass_reach - 10.0, grass_reach)
+	var blades := _make_grass_levels()
+	for m in blades:
+		m.surface_set_material(0, grass_mat)
+	_add_cover_layer({
+		"name": "Grass", "cell": grass_cell, "cells": grass_cells,
+		"per_cell": int(grass_density * grass_cell * grass_cell),
+		# Full blades close by, simpler ones further out, and beyond the distance where
+		# the shader has thinned the field to half, single triangles at half the count.
+		"levels": blades, "fractions": [1.0, 1.0, 0.5],
+		"level_ends": [21.0, 1.0e9], "half_from": GRASS_THIN_END + 1.5,
+		"reach": grass_reach, "top": 1.6, "shadow_within": -1.0,
+		"s_min": 0.8, "s_max": 1.2,
+	})
+	# The same grass again in a small grid right around the player, shrinking away with
+	# distance, so the field is thick where it is looked at most closely.
+	var near_mat: ShaderMaterial = grass_mat.duplicate()
+	near_mat.set_shader_parameter("thin_start", 100000.0)
+	near_mat.set_shader_parameter("thin_end", 100001.0)
+	_cover(near_mat, 1.0, 6.0, 12.0)
+	var near_blades: ArrayMesh = blades[0].duplicate()
+	near_blades.surface_set_material(0, near_mat)
+	_add_cover_layer({
+		"name": "GrassNear", "cell": 8.0, "cells": 4, "per_cell": int(near_density * 64.0),
+		"levels": [near_blades], "fractions": [1.0],
+		"level_ends": [], "half_from": 1.0e9,
+		"reach": 12.0, "top": 1.6, "shadow_within": -1.0,
+		"s_min": 0.8, "s_max": 1.2,
+	})
 
+	var fern_cell := 150.0 / 7.0
+	var fern_cells := 7
+	var fern_reach := fern_cell * fern_cells * 0.5 - fern_cell * 0.5
 	fern_mat = _frond_material(Color(0.03, 0.08, 0.02), Color(0.22, 0.38, 0.09), 15.0, 0.07, 0.9)
 	fern_mat.set_shader_parameter("bend_radius", 1.3)
 	fern_mat.set_shader_parameter("up_normal", 0.35)
-	_wrap(fern_mat, fern_tile, 2.0, fern_tile * 0.38, fern_tile * 0.49)
-	var fern_mesh := _make_fern()
-	fern_mesh.surface_set_material(0, fern_mat)
-	_add_wrapped_tile("Ferns", fern_mesh, fern_counts[quality], fern_tile, 0.6, 1.5, quality >= 2)
+	_cover(fern_mat, 2.0, fern_reach - 12.0, fern_reach)
+	var ferns: Array[ArrayMesh] = [_make_fern(6), _make_fern(2)]
+	for m in ferns:
+		m.surface_set_material(0, fern_mat)
+	_add_cover_layer({
+		"name": "Ferns", "cell": fern_cell, "cells": fern_cells, "per_cell": fern_count,
+		"levels": ferns, "fractions": [1.0, 1.0],
+		"level_ends": [34.0], "half_from": 1.0e9,
+		"reach": fern_reach, "top": 2.4, "shadow_within": 30.0 if quality >= 2 else -1.0,
+		"s_min": 0.6, "s_max": 1.5,
+	})
 
 
-func _add_wrapped_tile(node_name: String, mesh: Mesh, count: int, tile: float, s_min: float, s_max: float, shadows: bool) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = count
-	for i in count:
-		var p := Vector3(_rng.randf_range(-0.5, 0.5) * tile, 0.0, _rng.randf_range(-0.5, 0.5) * tile)
-		var s := _rng.randf_range(s_min, s_max)
-		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.8, 1.25), s))
-		mm.set_instance_transform(i, Transform3D(b, p))
-		mm.set_instance_custom_data(i, Color(_rng.randf(), _rng.randf(), _rng.randf(), _rng.randf()))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = node_name
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	# The shader moves instances anywhere on the map, so the default bounds are useless.
-	mmi.custom_aabb = AABB(Vector3(-Terrain.HALF, -40.0, -Terrain.HALF), Vector3(Terrain.SIZE, 160.0, Terrain.SIZE))
-	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(mmi)
+func _add_cover_layer(cfg: Dictionary) -> void:
+	var cell: float = cfg["cell"]
+	var cells: int = cfg["cells"]
+	var per_cell: int = cfg["per_cell"]
+	var levels: Array = cfg["levels"]
+	var fractions: Array = cfg["fractions"]
+	var half := cell * 0.5
+	# A handful of instance buffers shared by all the cells (each cell also gets one of
+	# four rotations), so the grid costs little memory however large it is.
+	var variants := 6
+	var batches: Array = []
+	# Its own random numbers, so the trees stand in the same places on every preset.
+	var _rng := RandomNumberGenerator.new()
+	_rng.seed = terrain.world_seed + 200 + _layers.size()
+	for v in variants:
+		var buf := PackedFloat32Array()
+		buf.resize(per_cell * 16)
+		for i in per_cell:
+			var s := _rng.randf_range(cfg["s_min"], cfg["s_max"])
+			var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.85, 1.15), s))
+			var o := i * 16
+			buf[o] = b.x.x
+			buf[o + 1] = b.y.x
+			buf[o + 2] = b.z.x
+			buf[o + 3] = _rng.randf_range(-half, half)
+			buf[o + 4] = b.x.y
+			buf[o + 5] = b.y.y
+			buf[o + 6] = b.z.y
+			buf[o + 7] = 0.0
+			buf[o + 8] = b.x.z
+			buf[o + 9] = b.y.z
+			buf[o + 10] = b.z.z
+			buf[o + 11] = _rng.randf_range(-half, half)
+			# Custom data: r thins by ground type, g tints, b is this instance's place
+			# in the order (what distance thinning and the half-count level go by).
+			buf[o + 12] = _rng.randf()
+			buf[o + 13] = _rng.randf()
+			buf[o + 14] = (float(i) + 0.5) / per_cell
+			buf[o + 15] = _rng.randf()
+		var row: Array = []
+		for l in levels.size():
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = levels[l]
+			mm.instance_count = per_cell
+			mm.buffer = buf
+			if float(fractions[l]) < 1.0:
+				mm.visible_instance_count = int(per_cell * float(fractions[l]))
+			row.append(mm)
+		batches.append(row)
+
+	var nodes: Array[MultiMeshInstance3D] = []
+	var centres := PackedVector2Array()
+	var variant_of := PackedInt32Array()
+	var level_of := PackedInt32Array()
+	var tile := cell * cells
+	for j in cells:
+		for i in cells:
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "%s_%d_%d" % [cfg["name"], i, j]
+			mmi.rotation.y = float(_rng.randi() % 4) * PI * 0.5
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			add_child(mmi)
+			nodes.append(mmi)
+			centres.append(Vector2(-tile * 0.5 + (i + 0.5) * cell, -tile * 0.5 + (j + 0.5) * cell))
+			variant_of.append(_rng.randi() % variants)
+			level_of.append(-1)
+	cfg["tile"] = tile
+	cfg["batches"] = batches
+	cfg["nodes"] = nodes
+	cfg["centres"] = centres
+	cfg["variant_of"] = variant_of
+	cfg["level_of"] = level_of
+	_layers.append(cfg)
 
 
-func _make_grass_tuft() -> ArrayMesh:
-	var verts := PackedVector3Array()
-	var nrms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var idx := PackedInt32Array()
+## Moves cells round to stay under the player and picks each cell's level of detail.
+func _layout_cover(pos: Vector3) -> void:
+	for layer: Dictionary in _layers:
+		var tile: float = layer["tile"]
+		var cell: float = layer["cell"]
+		var half := cell * 0.5
+		var reach: float = layer["reach"]
+		var level_ends: Array = layer["level_ends"]
+		var half_from: float = layer["half_from"]
+		var shadow_within: float = layer["shadow_within"]
+		var nodes: Array[MultiMeshInstance3D] = layer["nodes"]
+		var centres: PackedVector2Array = layer["centres"]
+		var variant_of: PackedInt32Array = layer["variant_of"]
+		var level_of: PackedInt32Array = layer["level_of"]
+		var batches: Array = layer["batches"]
+		for k in nodes.size():
+			var mmi := nodes[k]
+			var c := centres[k]
+			var wx := c.x - tile * floorf((c.x - pos.x) / tile + 0.5)
+			var wz := c.y - tile * floorf((c.y - pos.z) / tile + 0.5)
+			var moved := level_of[k] < 0 or absf(mmi.position.x - wx) > 0.01 or absf(mmi.position.z - wz) > 0.01
+			if moved:
+				mmi.position = Vector3(wx, 0.0, wz)
+				mmi.custom_aabb = _cell_bounds(wx, wz, half, layer["top"])
+			# Distance to the nearest point of the cell, and to its centre.
+			var nx := maxf(absf(wx - pos.x) - half, 0.0)
+			var nz := maxf(absf(wz - pos.z) - half, 0.0)
+			var nearest := sqrt(nx * nx + nz * nz)
+			var centre := Vector2(wx - pos.x, wz - pos.z).length()
+			var off_map := absf(wx) - half > Terrain.HALF or absf(wz) - half > Terrain.HALF
+			if nearest > reach or off_map:
+				mmi.visible = false
+				if level_of[k] < 0:
+					level_of[k] = 0
+					mmi.multimesh = batches[variant_of[k]][0]
+				continue
+			mmi.visible = true
+			var level := level_ends.size()
+			for l in level_ends.size():
+				if centre < float(level_ends[l]):
+					level = l
+					break
+			if nearest >= half_from:
+				level = batches[0].size() - 1
+			level = mini(level, batches[0].size() - 1)
+			if level != level_of[k] or mmi.multimesh == null:
+				level_of[k] = level
+				mmi.multimesh = batches[variant_of[k]][level]
+			var shadows := shadow_within > 0.0 and centre < shadow_within
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		layer["level_of"] = level_of
+
+
+## Bounds of a ground-cover cell in the cell's own space. The shader drops every plant
+## onto the terrain, so the box has to span the ground heights under the cell.
+func _cell_bounds(wx: float, wz: float, half: float, top: float) -> AABB:
+	var lo := INF
+	var hi := -INF
+	for oz: float in [-half, 0.0, half]:
+		for ox: float in [-half, 0.0, half]:
+			var h := terrain.height_at(clampf(wx + ox, -Terrain.HALF, Terrain.HALF), clampf(wz + oz, -Terrain.HALF, Terrain.HALF))
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+	var pad := 2.0
+	return AABB(Vector3(-half - pad, lo - 1.5, -half - pad), Vector3(half * 2.0 + pad * 2.0, hi - lo + 3.0 + top, half * 2.0 + pad * 2.0))
+
+
+## One clump of grass blades at three levels of detail. Every level has the same blades
+## in the same places, so a clump does not visibly change when its level does.
+func _make_grass_levels() -> Array[ArrayMesh]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	for b in 10:
-		var ang := rng.randf() * TAU
-		var face := Vector3(cos(ang), 0.0, sin(ang))
-		var side := Vector3(-face.z, 0.0, face.x)
-		var base := Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.3, 0.3))
-		var h := rng.randf_range(0.18, 0.46)
-		var w := rng.randf_range(0.011, 0.02)
-		var lean := rng.randf_range(0.04, 0.2)
-		var start := verts.size()
-		var widths := [1.0, 0.8, 0.5]
-		for s in 3:
-			var t := float(s) / 3.0
-			var c := base + Vector3.UP * (h * t) + face * (lean * t * t)
-			var hw: float = w * widths[s]
-			verts.append(c - side * hw)
-			verts.append(c + side * hw)
-			nrms.append(face)
-			nrms.append(face)
-			uvs.append(Vector2(0.0, t))
-			uvs.append(Vector2(1.0, t))
-		verts.append(base + Vector3.UP * h + face * lean)
-		nrms.append(face)
-		uvs.append(Vector2(0.5, 1.0))
-		idx.append_array([start, start + 1, start + 2, start + 1, start + 3, start + 2,
-			start + 2, start + 3, start + 4, start + 3, start + 5, start + 4,
-			start + 4, start + 5, start + 6])
-	return _commit(verts, nrms, uvs, idx)
+	var blades: Array[Dictionary] = []
+	for b in 8:
+		blades.append({
+			"angle": rng.randf() * TAU,
+			"base": Vector3(rng.randf_range(-0.24, 0.24), 0.0, rng.randf_range(-0.24, 0.24)),
+			"height": GRASS_HEIGHT * rng.randf_range(0.62, 1.0),
+			"width": rng.randf_range(0.011, 0.018),
+			"lean": rng.randf_range(0.07, 0.2),
+		})
+	var out: Array[ArrayMesh] = []
+	for rows: int in [4, 2, 1]:
+		var verts := PackedVector3Array()
+		var nrms := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var uv2s := PackedVector2Array()
+		var idx := PackedInt32Array()
+		for blade: Dictionary in blades:
+			var face := Vector3(cos(blade["angle"]), 0.0, sin(blade["angle"]))
+			var side := Vector3(-face.z, 0.0, face.x)
+			var h: float = blade["height"]
+			var start := verts.size()
+			for r in rows:
+				var t := float(r) / rows
+				var centre: Vector3 = blade["base"] + Vector3.UP * (h * t) + face * (float(blade["lean"]) * t * t)
+				# Widest a little above the ground, tapering to the point.
+				var hw: float = float(blade["width"]) * (1.0 - 0.9 * pow(t, 1.3)) * (0.75 + 0.25 * minf(t * 4.0, 1.0))
+				for sgn: float in [-1.0, 1.0]:
+					verts.append(centre + side * (hw * sgn))
+					# Normals splayed outwards so the blade shades as if it were folded.
+					nrms.append((face + side * (0.55 * sgn) + Vector3.UP * 0.2).normalized())
+					uvs.append(Vector2(0.5 + 0.5 * sgn, t))
+					# UV2 is the offset from the midrib, which lets the shader widen blades.
+					uv2s.append(Vector2(side.x, side.z) * (hw * sgn))
+			verts.append(blade["base"] + Vector3.UP * h + face * float(blade["lean"]))
+			nrms.append((face + Vector3.UP * 0.3).normalized())
+			uvs.append(Vector2(0.5, 1.0))
+			uv2s.append(Vector2.ZERO)
+			for r in rows - 1:
+				var a := start + r * 2
+				idx.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2])
+			var last := start + (rows - 1) * 2
+			idx.append_array([last, last + 1, start + rows * 2])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = nrms
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		arrays[Mesh.ARRAY_INDEX] = idx
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.append(mesh)
+	return out
 
 
-func _make_fern() -> ArrayMesh:
+## A fern. Fewer segments along each frond for the distant version, same fronds.
+func _make_fern(segments: int) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -238,7 +467,7 @@ func _make_fern() -> ArrayMesh:
 		var ang := TAU * float(f) / count + rng.randf_range(-0.25, 0.25)
 		var dir := Vector3(cos(ang), 0.0, sin(ang))
 		var length := rng.randf_range(0.85, 1.35)
-		_add_frond(verts, nrms, uvs, idx, dir * 0.04, dir, length, length * 0.36, rng.randf_range(0.75, 1.15), rng.randf_range(0.7, 1.0), 6)
+		_add_frond(verts, nrms, uvs, idx, dir * 0.04, dir, length, length * 0.36, rng.randf_range(0.75, 1.15), rng.randf_range(0.7, 1.0), segments)
 	return _commit(verts, nrms, uvs, idx)
 
 
@@ -281,15 +510,18 @@ static func _commit(verts: PackedVector3Array, nrms: PackedVector3Array, uvs: Pa
 
 
 # --------------------------------------------------------------------------- trees
+#
+# Every kind of tree has a list of "levels": the same tree at decreasing detail. Trees
+# are grouped into chunks, and each chunk shows one level depending on how far it is
+# from the camera, cross-fading at the boundary. Imported tree models slot in here: give
+# a species more levels (for example the full model, a reduced model and a flat card).
 
 ## Tapered trunk with a slight lean, as its own surface.
-func _add_trunk(mesh: ArrayMesh, height: float, r_base: float, r_top: float, flare: float, rng: RandomNumberGenerator) -> void:
+func _add_trunk(mesh: ArrayMesh, height: float, r_base: float, r_top: float, flare: float, rng: RandomNumberGenerator, sides: int = 9, rings: int = 7) -> void:
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var sides := 9
-	var rings := 7
 	var lean := Vector3(rng.randf_range(-0.04, 0.04), 0.0, rng.randf_range(-0.04, 0.04))
 	for r in rings + 1:
 		var t := float(r) / rings
@@ -310,12 +542,17 @@ func _add_trunk(mesh: ArrayMesh, height: float, r_base: float, r_top: float, fla
 	mesh.surface_set_material(mesh.get_surface_count() - 1, _bark_mat)
 
 
-func _make_conifer(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
+## `full` is the close-up tree. The distant version draws the same random numbers, so it
+## has the same shape, but keeps every other bough (made wider) and far fewer triangles.
+func _make_conifer(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var mesh := ArrayMesh.new()
 	var height := 19.0
-	_add_trunk(mesh, height, 0.46, 0.07, 0.22, rng)
+	if full:
+		_add_trunk(mesh, height, 0.46, 0.07, 0.22, rng)
+	else:
+		_add_trunk(mesh, height, 0.46, 0.07, 0.22, rng, 5, 3)
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -332,23 +569,28 @@ func _make_conifer(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
 			var dir := Vector3(cos(a), 0.0, sin(a))
 			var rise := lerpf(0.12, 0.55, hf) + rng.randf_range(-0.08, 0.08)
 			var droop := lerpf(0.55, 0.3, hf)
-			_add_frond(verts, nrms, uvs, idx, Vector3(0, y, 0) + dir * 0.1, dir, length, length * 0.42, rise, droop, 5)
+			if not full and b % 2 == 1:
+				continue
+			_add_frond(verts, nrms, uvs, idx, Vector3(0, y, 0) + dir * 0.1, dir, length, length * (0.42 if full else 0.7), rise, droop, 5 if full else 2)
 	# Leader tuft at the very top.
 	for b in 4:
 		var a2 := TAU * float(b) / 4.0 + 0.4
 		var dir2 := Vector3(cos(a2), 0.0, sin(a2))
-		_add_frond(verts, nrms, uvs, idx, Vector3(0, height * 0.98, 0), dir2, 1.1, 0.5, 1.6, 0.6, 4)
+		_add_frond(verts, nrms, uvs, idx, Vector3(0, height * 0.98, 0), dir2, 1.1, 0.5, 1.6, 0.6, 4 if full else 1)
 	_commit(verts, nrms, uvs, idx, mesh)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
 
 
-func _make_tree_fern(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
+func _make_tree_fern(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var mesh := ArrayMesh.new()
 	var height := 4.6
-	_add_trunk(mesh, height, 0.2, 0.13, 0.06, rng)
+	if full:
+		_add_trunk(mesh, height, 0.2, 0.13, 0.06, rng)
+	else:
+		_add_trunk(mesh, height, 0.2, 0.13, 0.06, rng, 4, 1)
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -358,18 +600,21 @@ func _make_tree_fern(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
 		var a := TAU * float(f) / count + rng.randf_range(-0.2, 0.2)
 		var dir := Vector3(cos(a), 0.0, sin(a))
 		var length := rng.randf_range(2.3, 3.1)
-		_add_frond(verts, nrms, uvs, idx, Vector3(0, height - 0.35, 0), dir, length, length * 0.34, rng.randf_range(0.55, 0.95), rng.randf_range(0.75, 1.05), 6)
+		_add_frond(verts, nrms, uvs, idx, Vector3(0, height - 0.35, 0), dir, length, length * 0.34, rng.randf_range(0.55, 0.95), rng.randf_range(0.75, 1.05), 6 if full else 2)
 	_commit(verts, nrms, uvs, idx, mesh)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
 
 
-func _make_cycad(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
+func _make_cycad(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var mesh := ArrayMesh.new()
 	var height := 1.15
-	_add_trunk(mesh, height, 0.36, 0.3, 0.05, rng)
+	if full:
+		_add_trunk(mesh, height, 0.36, 0.3, 0.05, rng)
+	else:
+		_add_trunk(mesh, height, 0.36, 0.3, 0.05, rng, 5, 1)
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -380,7 +625,7 @@ func _make_cycad(seed_value: int, mat: ShaderMaterial) -> ArrayMesh:
 		var dir := Vector3(cos(a), 0.0, sin(a))
 		var length := rng.randf_range(1.5, 2.0)
 		var upright := rng.randf_range(0.6, 1.5)
-		_add_frond(verts, nrms, uvs, idx, Vector3(0, height - 0.3, 0) + dir * 0.12, dir, length, length * 0.3, upright, upright * 0.55, 5)
+		_add_frond(verts, nrms, uvs, idx, Vector3(0, height - 0.3, 0) + dir * 0.12, dir, length, length * 0.3, upright, upright * 0.55, 5 if full else 2)
 	_commit(verts, nrms, uvs, idx, mesh)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
@@ -390,11 +635,12 @@ func _build_trees() -> void:
 	var conifer_mat := _frond_material(Color(0.025, 0.06, 0.03), Color(0.12, 0.24, 0.10), 26.0, 0.05, 14.0)
 	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.10, 5.0)
 	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.04, 2.0)
+	# "ends" are the distances at which a chunk steps down to the next level.
 	var species := [
-		{"mesh": _make_conifer(11, conifer_mat), "trunk": 0.46, "smin": 0.7, "smax": 1.35},
-		{"mesh": _make_conifer(12, conifer_mat), "trunk": 0.46, "smin": 0.55, "smax": 1.1},
-		{"mesh": _make_tree_fern(21, treefern_mat), "trunk": 0.2, "smin": 0.7, "smax": 1.3},
-		{"mesh": _make_cycad(31, cycad_mat), "trunk": 0.38, "smin": 0.7, "smax": 1.5},
+		{"levels": [_make_conifer(11, conifer_mat, true), _make_conifer(11, conifer_mat, false)], "ends": [TREE_NEAR], "trunk": 0.46, "smin": 0.7, "smax": 1.35},
+		{"levels": [_make_conifer(12, conifer_mat, true), _make_conifer(12, conifer_mat, false)], "ends": [TREE_NEAR], "trunk": 0.46, "smin": 0.55, "smax": 1.1},
+		{"levels": [_make_tree_fern(21, treefern_mat, true), _make_tree_fern(21, treefern_mat, false)], "ends": [TREE_NEAR * 0.7], "trunk": 0.2, "smin": 0.7, "smax": 1.3},
+		{"levels": [_make_cycad(31, cycad_mat, true), _make_cycad(31, cycad_mat, false)], "ends": [TREE_NEAR * 0.55], "trunk": 0.38, "smin": 0.7, "smax": 1.5},
 	]
 	# species index -> chunk -> Array[Transform3D]
 	var buckets: Array = []
@@ -446,27 +692,86 @@ func _build_trees() -> void:
 			var trunk_r: float = sp["trunk"] * s
 			_add_obstacle(x, z, trunk_r)
 			_add_cylinder(Vector3(x, h, z), trunk_r, 6.0 if kind != 3 else 1.3 * s)
+	# Close up, one batch per kind of tree per chunk.
 	for kind2 in species.size():
 		var bucket2: Dictionary = buckets[kind2]
-		for key2 in bucket2.keys():
-			var list: Array = bucket2[key2]
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_custom_data = true
-			mm.mesh = species[kind2]["mesh"]
-			mm.instance_count = list.size()
-			for i in list.size():
-				mm.set_instance_transform(i, list[i])
-				mm.set_instance_custom_data(i, Color(_rng.randf(), _rng.randf(), _rng.randf(), 1.0))
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "Trees_%d_%d_%d" % [kind2, key2.x, key2.y]
-			mmi.multimesh = mm
-			mmi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-			mmi.visibility_range_end = 520.0
-			mmi.visibility_range_end_margin = 40.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-			add_child(mmi)
+		for key2: Vector2i in bucket2.keys():
+			_add_batch("Trees_%d_%d_%d" % [kind2, key2.x, key2.y], bucket2[key2], species[kind2]["levels"][0], 0.0, species[kind2]["ends"][0], true, true)
+	# Far away, both conifers share one batch per chunk, and the small plants stop
+	# casting shadows and are dropped altogether in the distance.
+	var far_groups := [
+		{"kinds": [0, 1], "shadows": true, "until": 0.0},
+		{"kinds": [2], "shadows": false, "until": 280.0},
+		{"kinds": [3], "shadows": false, "until": 190.0},
+	]
+	for g in far_groups.size():
+		var group: Dictionary = far_groups[g]
+		var kinds: Array = group["kinds"]
+		var merged := {}
+		for kind3: int in kinds:
+			var bucket3: Dictionary = buckets[kind3]
+			for key3: Vector2i in bucket3.keys():
+				if not merged.has(key3):
+					merged[key3] = []
+				(merged[key3] as Array).append_array(bucket3[key3])
+		var first: Dictionary = species[kinds[0]]
+		for key4: Vector2i in merged.keys():
+			_add_batch("TreesFar_%d_%d_%d" % [g, key4.x, key4.y], merged[key4], first["levels"][1], first["ends"][0], group["until"], true, group["shadows"])
+
+
+## One batch of instances, shown while the camera is between `from` and `to` metres from
+## the batch (0 means no limit), cross-fading with whatever shows on the other side.
+func _add_batch(batch_name: String, list: Array, mesh: Mesh, from: float, to: float, tinted: bool, shadows: bool) -> void:
+	var stride := 16 if tinted else 12
+	var buf := PackedFloat32Array()
+	buf.resize(list.size() * stride)
+	for i in list.size():
+		var xf: Transform3D = list[i]
+		var b := xf.basis
+		var o := i * stride
+		buf[o] = b.x.x
+		buf[o + 1] = b.y.x
+		buf[o + 2] = b.z.x
+		buf[o + 3] = xf.origin.x
+		buf[o + 4] = b.x.y
+		buf[o + 5] = b.y.y
+		buf[o + 6] = b.z.y
+		buf[o + 7] = xf.origin.y
+		buf[o + 8] = b.x.z
+		buf[o + 9] = b.y.z
+		buf[o + 10] = b.z.z
+		buf[o + 11] = xf.origin.z
+		if tinted:
+			# The tint comes from where the tree stands, so a tree keeps its colour
+			# when it changes level.
+			var hash_a := sin(xf.origin.x * 12.9898 + xf.origin.z * 78.233) * 43758.5453
+			var hash_b := sin(xf.origin.x * 39.3468 + xf.origin.z * 11.135) * 24634.6345
+			buf[o + 12] = hash_b - floorf(hash_b)
+			buf[o + 13] = hash_a - floorf(hash_a)
+			buf[o + 14] = 0.5
+			buf[o + 15] = 1.0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = tinted
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	mm.buffer = buf
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = batch_name
+	mmi.multimesh = mm
+	mmi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if not shadows:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if from > 0.0 or to > 0.0:
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if from > 0.0:
+			mmi.visibility_range_begin = from
+			mmi.visibility_range_begin_margin = TREE_FADE
+		if to > 0.0:
+			mmi.visibility_range_end = to
+			mmi.visibility_range_end_margin = TREE_FADE
+	add_child(mmi)
 
 
 # --------------------------------------------------------------------------- rocks
@@ -513,7 +818,8 @@ func _make_rock(seed_value: int) -> ArrayMesh:
 
 func _build_rocks() -> void:
 	var meshes := [_make_rock(1), _make_rock(2), _make_rock(3)]
-	var lists: Array = [[], [], []]
+	# mesh index -> chunk -> Array[Transform3D]
+	var buckets: Array = [{}, {}, {}]
 	var placed := 0
 	var tries := 0
 	while placed < 300 and tries < 6000:
@@ -534,7 +840,11 @@ func _build_rocks() -> void:
 			s = _rng.randf_range(2.6, 5.0)
 		var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 		var kind := _rng.randi() % 3
-		(lists[kind] as Array).append(Transform3D(b, Vector3(x, h + s * 0.1, z)))
+		var key := Vector2i(floori((x + Terrain.HALF) / ROCK_CHUNK), floori((z + Terrain.HALF) / ROCK_CHUNK))
+		var bucket: Dictionary = buckets[kind]
+		if not bucket.has(key):
+			bucket[key] = []
+		(bucket[key] as Array).append(Transform3D(b, Vector3(x, h + s * 0.1, z)))
 		_add_obstacle(x, z, s * 0.95)
 		var sph := SphereShape3D.new()
 		sph.radius = s * 0.86
@@ -543,22 +853,11 @@ func _build_rocks() -> void:
 		cs.position = Vector3(x, h + s * 0.02, z)
 		_collider_body.add_child(cs)
 		placed += 1
+	# In chunks, so rocks that are out of view or out of shadow range are skipped.
 	for kind2 in 3:
-		var list: Array = lists[kind2]
-		if list.is_empty():
-			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = meshes[kind2]
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Rocks_%d" % kind2
-		mmi.multimesh = mm
-		mmi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		add_child(mmi)
+		var bucket2: Dictionary = buckets[kind2]
+		for key2: Vector2i in bucket2.keys():
+			_add_batch("Rocks_%d_%d_%d" % [kind2, key2.x, key2.y], bucket2[key2], meshes[kind2], 0.0, 0.0, false, true)
 
 
 # --------------------------------------------------------------------------- obstacles

@@ -62,6 +62,8 @@ func _ready() -> void:
 		_run_shots(String(args["shots"]), origin)
 	elif args.has("moods"):
 		_run_moods(String(args["moods"]), origin, int(args.get("only", -1)))
+	elif args.has("perf"):
+		_run_perf(origin, String(args["perf"]))
 
 
 func _args() -> Dictionary:
@@ -106,6 +108,76 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## One wide shot and one ground-level shot per mood.
+## --perf prints what the renderer draws from fixed viewpoints: triangles and draw calls
+## in the main pass and in the shadow pass. The numbers do not depend on the graphics
+## card, so they can be compared between versions. --perf=<dir> also saves screenshots.
+func _run_perf(origin: Vector3, dir: String) -> void:
+	for b in bodies:
+		b.visible = false
+	if dir.length() > 1:
+		DirAccess.make_dir_recursive_absolute(dir)
+	# The densest forest within reach of the start, so the worst case is measured too.
+	var forest := origin
+	var best := -1.0
+	for i in 400:
+		var a := float(i) * 2.399963
+		var r := 20.0 + float(i) * 0.6
+		var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var f := terrain.forest_at(p.x, p.z)
+		if f > best and terrain.height_at(p.x, p.z) > Terrain.WATER_LEVEL + 1.0:
+			best = f
+			forest = p
+	# What exists in the whole map, by kind, whether or not it is drawn.
+	var totals := {}
+	for child in veg.get_children():
+		var mmi := child as MultiMeshInstance3D
+		if mmi == null or mmi.multimesh == null or mmi.multimesh.mesh == null:
+			continue
+		var tris := 0
+		for surf in mmi.multimesh.mesh.get_surface_count():
+			var arrays := mmi.multimesh.mesh.surface_get_arrays(surf)
+			var index: Variant = arrays[Mesh.ARRAY_INDEX]
+			tris += (index as PackedInt32Array).size() / 3 if index != null else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		var kind := String(mmi.name).split("_")[0]
+		var row: Array = totals.get(kind, [0, 0, 0])
+		row[0] += 1
+		row[1] += mmi.multimesh.instance_count
+		row[2] += mmi.multimesh.instance_count * tris
+		totals[kind] = row
+	for kind: String in totals.keys():
+		print("PERF map holds %-8s %4d batches  %6d instances  %9d tris" % [kind, totals[kind][0], totals[kind][1], totals[kind][2]])
+	var spots := [["open", origin], ["forest", forest]]
+	var total_vis := 0
+	var total_shadow := 0
+	var total_calls := 0
+	var views := 0
+	for spot: Array in spots:
+		var base: Vector3 = spot[1]
+		base.y = terrain.height_at(base.x, base.z) + 1.7
+		for k in 4:
+			var yaw := float(k) * PI * 0.5 + 0.3
+			cam.position = base
+			cam.look_at(base + Vector3(sin(yaw), -0.03, cos(yaw)) * 10.0, Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 6:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var vp := get_viewport()
+			var vis := vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+			var shadow := vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+			var calls := vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME) \
+				+ vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+			print("PERF %-6s view %d: visible %8d tris  shadow %8d tris  draw calls %4d" % [String(spot[0]), k, vis, shadow, calls])
+			total_vis += vis
+			total_shadow += shadow
+			total_calls += calls
+			views += 1
+			if dir.length() > 1:
+				vp.get_texture().get_image().save_png(dir.path_join("%s_%d.png" % [String(spot[0]), k]))
+	print("PERF average: visible %d tris  shadow %d tris  draw calls %d" % [total_vis / views, total_shadow / views, total_calls / views])
+	get_tree().quit()
+
+
 ## --moods=<dir> renders every mood; add --only=<index> for just one.
 func _run_moods(dir: String, origin: Vector3, only: int = -1) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -117,6 +189,9 @@ func _run_moods(dir: String, origin: Vector3, only: int = -1) -> void:
 		if only >= 0 and index != only:
 			continue
 		atmosphere.set_mood(index, 0.0)
+		# The sky's contribution to ambient light and fog takes a few frames to catch up.
+		for i in 12:
+			await get_tree().process_frame
 		var label := String(Atmosphere.MOODS[index]["name"]).to_lower().replace(" ", "_")
 		var sun_back := atmosphere.sun.global_transform.basis.z
 		var to_sun := Vector3(sun_back.x, 0.0, sun_back.z).normalized()

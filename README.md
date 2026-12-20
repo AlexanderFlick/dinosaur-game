@@ -54,8 +54,14 @@ shakes you off.
   four plumage levels; body size; twelve points across Legs, Spring, Jaws and Hide; two
   of four abilities (Rally Roar, Air Twist, Blood Rush, Ambush); pack size and whether
   packmates vary. Saved to `user://raptor_profile.json`.
-- **World**: a 768 m seeded map with hills, ridges, rivers, forest, ground cover that
-  follows the player, and a ring of snow-capped mountains.
+- **World**: a 768 m seeded map with hills, ridges, rivers, forest and a ring of
+  snow-capped mountains.
+- **Grass**: long blades in clumps, after the fields in Ghost of Tsushima. The whole
+  field leans downwind, gusts cross it as moving bands of flattened, lighter grass,
+  patches grow taller or drier than others, and it parts around the player. Storm light
+  lays it almost flat.
+- **Detail by distance**: nothing is drawn in full unless it is near the player and in
+  view. See [What gets drawn](#what-gets-drawn).
 - **Sky and mood lighting**: five moods (Golden hour, Ember dusk, Moonlit, Misty dawn,
   Storm light). Each sets the sun or moon, a painted sky with two cloud layers, far
   ranges and a smoking volcano, fog and light shafts, a colour grade, wind strength,
@@ -93,6 +99,11 @@ shaders/                    sky, terrain, ground cover, fronds, skin, feathers, 
   body plan and behaviour numbers. Copy one to add a new animal.
 - **Pack behaviour**: `_follow()` and `_hunt()` in `scripts/pack/pack_member.gd`.
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
+- **Grass**: the grass block in `_build_ground_cover()` in `scripts/world/vegetation.gd`
+  (density, reach, `flow` for how far it lies over, colours) and `GRASS_HEIGHT` at the
+  top of that file. Blade shape is in `_make_grass_levels()`.
+- **How far detail reaches**: `TREE_NEAR` and the `level_ends` of each ground-cover
+  layer, in the same file.
 - **Moods**: `MOODS` at the top of `scripts/world/atmosphere.gd`. Each mood is one
   dictionary of colours and numbers; copy one to add another. The sky itself is painted
   in `shaders/sky.gdshader`.
@@ -116,6 +127,36 @@ arranged so those can be dropped in without touching gameplay:
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
 
+## What gets drawn
+
+The map is small enough to build in under a second and keep in memory whole, so nothing
+is loaded from disk as you move. What costs time is drawing, so the world is drawn
+according to where the player is:
+
+- **Grass and ferns** are a grid of square cells that follows the player. Cells behind
+  the camera are skipped. Cells step down in detail with distance (blades with fewer
+  triangles, then half as many, wider blades), and a small extra grid thickens the grass
+  in the few metres around the player. Only nearby ferns cast shadows.
+- **Trees** are grouped in 64 m chunks. Chunks within about 115 m are drawn in full;
+  beyond that each chunk cross-fades to a distant version of the same trees with about
+  a quarter of the triangles. Small plants stop casting shadows far away and are dropped
+  altogether in the distance.
+- **Rocks** are in chunks too, so the ones out of view or out of shadow range are skipped.
+- **Animals** think four times less often when far from the player, animate at half
+  rate in the middle distance, and are not animated at all when far away or behind the
+  camera.
+
+Each kind of tree has a list of levels (`_build_trees()` in `vegetation.gd`). Imported
+tree models go in the same way: a full model for close up, a reduced one further out
+and a flat card for the distance.
+
+To see what a change costs, the gallery prints triangles and draw calls from eight
+fixed viewpoints:
+
+```
+godot --path . res://scenes/dev_gallery.tscn -- --perf --quality=2
+```
+
 ## Sound
 
 Sound is switched off. The first build synthesised every sound in code, and those were
@@ -135,6 +176,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 
   With a window and a folder it also saves screenshots:
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
+- **Draw cost**: `--perf` on the gallery, described under
+  [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
 
   ```
@@ -146,6 +189,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 ## Not built yet
 
 - Authored models and animation (see above), and recorded sound.
+- Flat-card versions of distant trees. The generated trees are light enough without
+  them; scanned trees will need them.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
 - Rain, and a true day/night clock (the moods are fixed looks, not times of day).

@@ -300,6 +300,9 @@ func _process(delta: float) -> void:
 		var d2 := cam.global_position.distance_squared_to(global_position)
 		if d2 > 260.0 * 260.0:
 			return
+		# Behind the camera and not close: nobody can see the pose, so leave it.
+		if d2 > 45.0 * 45.0 and cam.is_position_behind(global_position):
+			return
 		far = d2 > 70.0 * 70.0
 	var step := delta
 	if far:
