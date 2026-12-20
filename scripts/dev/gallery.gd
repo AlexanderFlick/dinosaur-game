@@ -324,6 +324,8 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 		for pose: String in wanted.keys():
 			if only_view != "" and only_view != "attacks" and only_view != pose:
 				continue
+			if only_view == "eyes":
+				continue
 			var body := DinoBody.new()
 			add_child(body)
 			body.build(spec, {})
@@ -354,6 +356,67 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%s.png" % [id, pose]))
 			print("shot ", id, " ", pose)
 			body.queue_free()
+		if only_view == "eyes":
+			# First person, seen from outside: the body hung from a camera by its eyes
+			# (DinoBody.lock_head_to). The ball is the camera, the rod its line of sight.
+			var own := DinoBody.new()
+			add_child(own)
+			own.build(spec, {})
+			own.set_first_person()
+			own.position = spot
+			own.rotation.y = -PI * 0.5
+			var eye := Camera3D.new()
+			add_child(eye)
+			eye.global_position = spot + Vector3(0.0, 1.26, 0.0)
+			eye.rotation = Vector3(0.0, -PI * 0.5, 0.0)
+			for i in 20:
+				own.animate(1.0 / 30.0)
+				own.lock_head_to(eye)
+			var ball := MeshInstance3D.new()
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.03
+			sphere.height = 0.06
+			ball.mesh = sphere
+			eye.add_child(ball)
+			var rod := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(0.008, 0.008, 1.2)
+			rod.mesh = box
+			rod.position = Vector3(0.0, 0.0, -0.6)
+			eye.add_child(rod)
+			var red := StandardMaterial3D.new()
+			red.albedo_color = Color(1.0, 0.1, 0.1)
+			red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ball.material_override = red
+			rod.material_override = red
+			cam.make_current()
+			cam.position = spot + Vector3(0.45, 1.25, 1.5)
+			cam.look_at(spot + Vector3(0.35, 1.15, 0.0), Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_eyes.png" % id))
+			print("shot ", id, " eyes")
+			# And what that camera itself sees, level and looking down.
+			ball.visible = false
+			rod.visible = false
+			eye.fov = 75.0
+			eye.near = 0.04
+			eye.make_current()
+			for tilt: float in [0.0, -0.6]:
+				eye.rotation.x = tilt
+				for i in 6:
+					own.animate(1.0 / 30.0)
+					own.lock_head_to(eye)
+				for i in 4:
+					await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(dir.path_join("%s_eyes_view_%d.png" % [id, int(absf(tilt) * 10.0)]))
+			cam.make_current()
+			own.queue_free()
+			eye.queue_free()
+			continue
 		if only_view != "" and only_view != "size":
 			continue
 		# (Model in front, generated animal behind it.)

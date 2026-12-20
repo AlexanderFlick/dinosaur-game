@@ -66,6 +66,9 @@ var pivot: Node3D
 var camera: Camera3D
 var fp: FirstPersonBody
 var shadow_body: DinoBody
+## The player's own body seen from its own eyes, when the raptor has a bought model.
+## Null otherwise, and the generated snout and jaws (fp) are shown instead.
+var fp_model: DinoBody
 
 var _coyote := 0.0
 var _jump_buffer := 0.0
@@ -164,7 +167,22 @@ func apply_profile() -> void:
 	max_health = Game.max_health()
 	health = clampf(health + (max_health - old_max), 1.0, max_health) if alive else health
 	var feathers := int(Game.profile["feathers"])
-	if shadow_body.skeleton == null or feathers != _built_feathers:
+	var rebuild := shadow_body.skeleton == null or feathers != _built_feathers
+	if DinoModels.available("raptor"):
+		if fp_model == null:
+			fp_model = DinoBody.new()
+			fp_model.name = "OwnBody"
+			fp_model.top_level = true
+			fp_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			add_child(fp_model)
+			rebuild = true
+		if rebuild:
+			fp_model.build(Species.RAPTOR, Game.profile)
+			fp_model.set_first_person()
+		else:
+			fp_model.apply_look(Game.profile)
+	fp.with_model = fp_model != null
+	if rebuild:
 		_built_feathers = feathers
 		fp.build(Game.profile)
 		shadow_body.build(Species.RAPTOR, Game.profile, true)
@@ -900,6 +918,22 @@ func _process(delta: float) -> void:
 	shadow_body.anim_bite = fp.jaw_open()
 	shadow_body.anim_dead = 0.0 if alive else 1.0
 	shadow_body.animate(delta)
+
+	# The player's own body, hung from the camera by its eyes. It faces where the
+	# player looks; the legs run and the body leaps as the shadow's does.
+	if fp_model != null:
+		fp_model.rotation = Vector3(0.0, look_yaw, 0.0)
+		fp_model.run_speed = shadow_body.run_speed
+		fp_model.anim_speed = shadow_body.anim_speed
+		fp_model.anim_turn = _turn_rate
+		fp_model.anim_crouch = _crouch_s
+		fp_model.anim_air = _air_s
+		fp_model.anim_pounce = shadow_body.anim_pounce
+		fp_model.anim_bite = fp.jaw_open()
+		fp_model.anim_dead = shadow_body.anim_dead
+		fp_model.look_pitch = look_pitch
+		fp_model.animate(delta)
+		fp_model.lock_head_to(camera, fp.jaw_open() * 0.2)
 
 	if Game.veg != null:
 		Game.veg.set_focus(xf.origin)

@@ -176,7 +176,15 @@ uses the generated animals and everything else works the same.
   `DinoModels.MODELS` adjusts that per species.
 - Customising: the hide colour tints the model's own skin (the species' usual colour
   leaves it untouched) and the eye colour applies. Pattern and plumage do nothing on a
-  model. The player's own snout and claws are still the generated ones.
+  model.
+- First person: with the raptor model present, the snout along the bottom of your view
+  is the model's own head. A second copy of the model hangs from the camera by its
+  eyes (`DinoBody.lock_head_to`), so the head turns exactly with your view while the
+  clips still move the neck and body beneath it. `FP_EYE` in `scripts/dino/dino_body.gd`
+  is where the eyes sit on the head and `FP_SNOUT_DROP` how far the snout is tipped up
+  into view. The generated claws still do the clawing and the pounce reach, coloured to
+  match, and are hidden the rest of the time. Without the model you get the generated
+  snout as before.
 - The pack also holds an Allosaurus, a Carnotaurus and a Giganotosaurus, not used yet.
 
 To make the files from the pack (Blender 4 or 5, Python with OpenCV), for each animal:
@@ -194,7 +202,8 @@ godot --headless --path . --import
 `CLIPS` at the top of `export_dino.py` says which of the pack's 105 animations are
 taken and what the game calls them. To look at the result,
 `godot --path . res://scenes/dev_gallery.tscn -- --dinos=C:/tmp/dinos` photographs each
-model in every state.
+model in every state. Add `--view=eyes` for the first-person fit: the model hung from a
+camera, seen from the side, and what that camera sees.
 
 ## What gets drawn
 
@@ -268,8 +277,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 
 ## Not built yet
 
-- Models for the triceratops and gallimimus, a first-person view built from the raptor
-  model, and recorded sound.
+- Models for the triceratops and gallimimus, first-person claws from the raptor model
+  (the snout is; the claws are still generated), and recorded sound.
 - More scanned plants. Poly Haven also has two tree stumps that would go in the same
   way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
 - Rebinding controls in the menu.

@@ -65,7 +65,7 @@ frame, which is why the full sheets cost 3 to 8 minutes each:
 
 - `--dinos=<dir>` photographs each bought dinosaur model in every state
   (`--view=<pose>` for one, `--view=attacks` for every attack clip, `--view=size` for
-  the model beside the generated animal). `--mood=0` is the best light for it.
+  the model beside the generated animal, `--view=eyes` for the first-person fit). `--mood=0` is the best light for it.
 - `--trees=<dir> --mood=4` lines up every scanned tree at each level in neutral light,
   with close-ups (`--view=<name>` for one view).
 - `--perf` prints triangles and draw calls from eight fixed viewpoints
@@ -187,9 +187,19 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
   bone is never put back by the next clip.
 - `attack_5` twists to the side; the others bite forwards. Eating is two clips: head
   down for a mouthful (`eat_start`), head up to swallow (`eat`).
-- Not done yet: the other three theropods (could be new enemies); a first-person
-  snout and claws from the model (they are still generated, so they do not match the
-  pack's skin); pattern and plumage on a model (ignored); the exported but unused clips
+- First person uses the model too (he asked: "can we use the model for the camera
+  fov?"): `RaptorPlayer.fp_model` is a second raptor hung from the camera by its eyes
+  with `DinoBody.lock_head_to`, so the snout in view is the model's. The skull is a
+  wedge, tall at the back: with the jaw line level its top slopes 20 degrees down and
+  out of sight, so `FP_SNOUT_DROP` tips the head up until the top runs along the line
+  of sight, and `FP_EYE` sits above and ahead of the real eyes. Fit it with
+  `--dinos=<dir> --view=eyes` (side view with the camera marked, plus the camera's own
+  view), which takes half a minute, not with playthroughs. The generated arms stay for
+  clawing and the pounce reach and are hidden otherwise. He has not yet said how the
+  snout looks or whether it gets in the way.
+- Not done yet: the other three theropods (could be new enemies); first-person claws
+  from the model (still generated, coloured to match); pattern and plumage on a model
+  (ignored); the exported but unused clips
   (`swim`, `sit`, `lie`, `run_left`, `run_right`, with roaring-on-the-move still in the
   pack). The triceratops and gallimimus have no model: the pack is theropods only.
 - Nobody has watched the models move. Everything was judged from stills: gait speeds,

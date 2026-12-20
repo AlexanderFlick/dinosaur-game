@@ -83,6 +83,8 @@ var _vy := 0.0
 var _idle_clip := "idle"
 var _idle_left := 0.0
 var _jaw_open: Array = []
+var _fp_align := Basis.IDENTITY
+var _fp_anchor := Vector3.ZERO
 # Resting on a model: the pose it is in (as anim_rest), and the clip taking it there.
 var _rest_pose := 0
 var _rest_move := ""
@@ -688,6 +690,13 @@ func _arm(side_name: String, p: float, run: float, mirror: float) -> void:
 
 # --------------------------------------------------------------------------- bought models
 
+## Where the player's eyes are on a model seen in first person, in metres from the joint
+## at the back of the skull: x to the animal's left, y up, z forward along the snout.
+const FP_EYE := Vector3(0.0, 0.27, 0.2)
+## Tips the snout down from where the model's rest pose puts it (which is well below
+## the line of sight), in radians. Negative lifts it into view.
+const FP_SNOUT_DROP := -0.6
+
 func uses_model() -> bool:
 	return not model.is_empty()
 
@@ -817,6 +826,11 @@ func _build_model(shadow_only: bool) -> void:
 	bone = {"hips": _mb["base"], "head": _mb["head"], "jaw": _mb["jaw"], "neck1": _mb["neck1"], "neck2": _mb["neck2"]}
 
 	_jaw_open = _find_jaw_open()
+	# For first person (see lock_head_to): how the head sits when the animal looks dead
+	# ahead, and where on the head its eyes are.
+	var head_rest := skeleton.get_bone_global_rest(_mb["head"])
+	_fp_align = Basis(Vector3.UP, PI).inverse() * head_rest.basis.orthonormalized()
+	_fp_anchor = head_rest.affine_inverse() * (head_rest.origin + FP_EYE / _model_scale)
 	_clip = ""
 	_shot = ""
 	_was_dead = false
@@ -824,6 +838,37 @@ func _build_model(shadow_only: bool) -> void:
 	_player.play("idle")
 	_player.seek(randf() * 3.0, true)
 	_clip = "idle"
+
+
+## Makes this the player's own body as seen from its own eyes: full detail at any
+## distance, no shadow (the player's shadow comes from a separate body), nothing else.
+func set_first_person() -> void:
+	if not uses_model():
+		return
+	for i in _levels.size():
+		var mi := _levels[i]
+		mi.visible = i == 0
+		mi.visibility_range_begin = 0.0
+		mi.visibility_range_end = 0.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## First person: turns the head to look exactly where `cam` looks, then moves the whole
+## body so that its eyes sit on the camera. Call after animate(). The clips still move
+## the jaw, neck and body; the snout itself stays put in the view. `lift` tips the snout
+## up (radians), which is how a bite shows from behind the eyes.
+func lock_head_to(cam: Camera3D, lift: float = 0.0) -> void:
+	if not uses_model():
+		return
+	var head: int = _mb["head"]
+	var body_turn := skeleton.global_transform.basis.orthonormalized()
+	var want := body_turn.inverse() * cam.global_transform.basis.orthonormalized() * Basis(Vector3.RIGHT, lift - FP_SNOUT_DROP) * _fp_align
+	var parent := skeleton.get_bone_parent(head)
+	if parent >= 0:
+		want = skeleton.get_bone_global_pose(parent).basis.orthonormalized().inverse() * want
+	skeleton.set_bone_pose_rotation(head, want.get_rotation_quaternion())
+	var eyes := skeleton.global_transform * (skeleton.get_bone_global_pose(head) * _fp_anchor)
+	global_position += cam.global_transform.origin - eyes
 
 
 func _apply_model_look() -> void:

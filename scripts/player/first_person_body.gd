@@ -19,6 +19,10 @@ var _time := 0.0
 var _jaw := 0.0
 var _scale := 1.0
 var _reach := 0.0
+## True when the player's own model is in view (RaptorPlayer.fp_model). Then the real
+## snout and jaws are drawn by the model, and these generated arms only come into view
+## to claw or to reach in a pounce.
+var with_model := false
 
 
 func build(profile: Dictionary) -> void:
@@ -36,6 +40,8 @@ func build(profile: Dictionary) -> void:
 	jaw = _part(_build_jaw())
 	upper.position = HINGE
 	jaw.position = HINGE
+	upper.visible = not with_model
+	jaw.visible = not with_model
 	for side: float in [-1.0, 1.0]:
 		var holder := Node3D.new()
 		add_child(holder)
@@ -57,6 +63,16 @@ func apply_look(profile: Dictionary) -> void:
 	skin_mat.set_shader_parameter("pattern_scale", float(profile["pattern_scale"]))
 	skin_mat.set_shader_parameter("scale_size", 85.0)
 	skin_mat.set_shader_parameter("feathered", [0.0, 0.0, 0.3, 1.0][clampi(int(profile["feathers"]), 0, 3)])
+	if with_model:
+		# The arms have to pass for the model's own: its plain brown hide, shifted by
+		# the customiser's hide colour the same way the model's skin is.
+		var usual: Color = Species.RAPTOR["base_color"]
+		var want: Color = profile["base_color"]
+		var tint := Color(clampf(want.r / maxf(usual.r, 0.02), 0.3, 2.4), clampf(want.g / maxf(usual.g, 0.02), 0.3, 2.4), clampf(want.b / maxf(usual.b, 0.02), 0.3, 2.4))
+		skin_mat.set_shader_parameter("base_color", Color(0.2, 0.15, 0.11) * tint)
+		skin_mat.set_shader_parameter("belly_color", Color(0.36, 0.3, 0.23) * tint)
+		skin_mat.set_shader_parameter("pattern_type", 0)
+		skin_mat.set_shader_parameter("feathered", 0.0)
 	var fc: Color = profile["feather_color"]
 	feather_mat.set_shader_parameter("feather_color", fc)
 	feather_mat.set_shader_parameter("tip_color", fc.lightened(0.25))
@@ -216,7 +232,7 @@ func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, c
 		# Sprinting: the arms come up into the bottom corners of the view and pump in
 		# turn with the stride.
 		var pump := sin(stride * TAU + (0.0 if side > 0.0 else PI))
-		var run := minf(rush, 1.0) * 0.85 * (1.0 - air)
+		var run := 0.0 if with_model else minf(rush, 1.0) * 0.85 * (1.0 - air)
 		pos = pos.lerp(Vector3(side * 0.33, -0.47 + 0.03 * pump, -0.42 - 0.10 * pump), run)
 		rot = rot.lerp(Vector3(-0.15 + 0.3 * pump, 0.0, side * 0.15), run)
 		# Pounce: both arms thrown forward, claws spread.
@@ -238,3 +254,6 @@ func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, c
 			rot = rot.lerp(swipe_rot, w)
 		holder.position = pos
 		holder.rotation = rot
+		# With the real head in view the generated arms only show while they are doing
+		# something; at rest they would be a second, mismatched pair under the snout.
+		holder.visible = not with_model or _reach > 0.02 or (_claw_t < 1.0 and side == _claw_side)
