@@ -49,6 +49,7 @@ func _ready() -> void:
 			_press("move_forward", true)
 			_press("sprint", true)],
 		[1.2, func() -> void: _exercise_systems()],
+		[2.6, func() -> void: (main.get("atmosphere") as Atmosphere).set_mood(0, 0.4)],
 		[2.8, func() -> void: _shot("02_sprint")],
 		[3.2, func() -> void: _press("jump", true)],
 		[3.5, func() -> void: _shot("03_leap")],
@@ -126,6 +127,18 @@ func _exercise_systems() -> void:
 	Game.toggle_ability("air_twist")
 	main.call("_open_menu")
 	main.call("_resume")
+	# Every mood applied at once, then a blend into the storm with a lightning strike.
+	var atm: Atmosphere = main.get("atmosphere")
+	for i in Atmosphere.MOODS.size():
+		atm.set_mood(i, 0.0)
+	atm.next_mood(0.0)
+	atm.set_mood(4, 0.5)
+	atm.set("_strike_in", 0.7)
+	Game.settings["mood"] = 2
+	atm.follow_setting()
+	Game.settings["mood"] = -1
+	print("AUTOTEST moods: %d, blending to %s, sound %s" % [
+		Atmosphere.mood_names().size(), atm.current_name(), "on" if Game.audio != null else "off"])
 	Game.save_data()
 	Game.load_data()
 	print("AUTOTEST profile round trip: pack=%d members=%d legs=%d abilities=%s" % [

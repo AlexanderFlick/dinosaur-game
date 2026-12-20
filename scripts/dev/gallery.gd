@@ -60,6 +60,8 @@ func _ready() -> void:
 	veg.set_focus(cam.position)
 	if args.has("shots"):
 		_run_shots(String(args["shots"]), origin)
+	elif args.has("moods"):
+		_run_moods(String(args["moods"]), origin, int(args.get("only", -1)))
 
 
 func _args() -> Dictionary:
@@ -101,6 +103,46 @@ func _unhandled_input(event: InputEvent) -> void:
 		_yaw -= event.relative.x * 0.003
 		_pitch = clampf(_pitch - event.relative.y * 0.003, -1.5, 1.5)
 		cam.rotation = Vector3(_pitch, _yaw, 0.0)
+
+
+## One wide shot and one ground-level shot per mood.
+## --moods=<dir> renders every mood; add --only=<index> for just one.
+func _run_moods(dir: String, origin: Vector3, only: int = -1) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	Game.settings["mood"] = 0
+	for i in 10:
+		await get_tree().process_frame
+	print("origin ", origin)
+	for index in Atmosphere.MOODS.size():
+		if only >= 0 and index != only:
+			continue
+		atmosphere.set_mood(index, 0.0)
+		var label := String(Atmosphere.MOODS[index]["name"]).to_lower().replace(" ", "_")
+		var sun_back := atmosphere.sun.global_transform.basis.z
+		var to_sun := Vector3(sun_back.x, 0.0, sun_back.z).normalized()
+		var across := Vector3(to_sun.z, 0.0, -to_sun.x)
+		var views := [
+			# Low, into the light, with the raptors in frame.
+			["low", origin - to_sun * 7.0 + Vector3.UP * 1.3, origin + to_sun * 40.0 + Vector3.UP * 5.0],
+			# The skyline: from a rise, looking up and a little off the sun.
+			["sky", origin + Vector3.UP * 9.0, origin + (to_sun * 0.8 + across * 0.6) * 100.0 + Vector3.UP * 38.0],
+			["volcano", origin + Vector3.UP * 3.0, origin + Vector3(sin(Atmosphere.VOLCANO_AZIMUTH), 0.24, cos(Atmosphere.VOLCANO_AZIMUTH)) * 100.0],
+			["volcano_high", origin + Vector3.UP * 32.0, origin + Vector3.UP * 32.0 + Vector3(sin(Atmosphere.VOLCANO_AZIMUTH), 0.2, cos(Atmosphere.VOLCANO_AZIMUTH)) * 100.0],
+			# With the light behind the camera: what the land looks like lit.
+			["lit", origin + to_sun * 9.0 + Vector3.UP * 2.2, origin - to_sun * 60.0 + across * 20.0 + Vector3.UP * 6.0],
+		]
+		for v: Array in views:
+			var p: Vector3 = v[1]
+			p.y = maxf(p.y, terrain.height_at(p.x, p.z) + 1.2)
+			cam.position = p
+			cam.look_at(v[2], Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 5:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("%d_%s_%s.png" % [index, label, String(v[0])]))
+			print("shot ", label, " ", v[0])
+	get_tree().quit()
 
 
 func _run_shots(dir: String, origin: Vector3) -> void:

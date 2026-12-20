@@ -20,6 +20,8 @@ uniform float sway_height = 0.6;
 uniform float bend_radius = 0.0;
 uniform float up_normal = 0.0;
 uniform float leaflets = 16.0;
+// Set by the atmosphere: 1 is a normal breeze, higher is a storm.
+global uniform float wind_gust;
 
 varying float v_rand;
 varying float v_height;
@@ -45,7 +47,7 @@ void vertex() {
 	hfac *= hfac;
 	float gust = sin(TIME * 0.6 + wp.x * 0.045 + wp.z * 0.037) * 0.5 + 0.5;
 	vec2 wind = vec2(sin(TIME * 1.9 + wp.x * 0.43 + wp.z * 0.31), cos(TIME * 1.45 + wp.x * 0.27 - wp.z * 0.39));
-	wp.xz += wind * wind_strength * (0.35 + gust) * hfac;
+	wp.xz += wind * wind_strength * wind_gust * (0.35 + gust) * hfac;
 	if (bend_radius > 0.0) {
 		vec2 away = origin.xz - focus_pos.xz;
 		float ad = length(away) + 0.0001;

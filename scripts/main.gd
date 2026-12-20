@@ -52,10 +52,11 @@ func _ready() -> void:
 	fx = Fx.new()
 	fx.name = "Fx"
 	world.add_child(fx)
-	audio = AudioBank.new()
-	audio.name = "Audio"
-	add_child(audio)
-	audio.build()
+	if Game.SOUND_ENABLED:
+		audio = AudioBank.new()
+		audio.name = "Audio"
+		add_child(audio)
+		audio.build()
 
 	Game.terrain = terrain
 	Game.veg = veg
@@ -98,6 +99,7 @@ func _ready() -> void:
 	menu.quit_pressed.connect(_quit)
 	menu.visible = false
 	Game.settings_changed.connect(_on_settings_changed)
+	atmosphere.mood_changed.connect(func(mood_name: String) -> void: hud.toast(mood_name))
 
 	if args.has("autotest"):
 		# The test edits and saves the profile; keep it away from the real save file.
@@ -168,6 +170,7 @@ func _quit() -> void:
 
 func _on_settings_changed() -> void:
 	atmosphere.apply_quality(int(Game.settings["quality"]))
+	atmosphere.follow_setting()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -177,6 +180,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_open_menu()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("next_mood") and not _in_menu:
+		atmosphere.next_mood()
+		# Picking a mood by hand holds it; the settings menu can put the cycle back.
+		Game.settings["mood"] = atmosphere.mood_index
 
 
 func _process(delta: float) -> void:
@@ -185,7 +192,8 @@ func _process(delta: float) -> void:
 	var rush := player.horizontal_speed() / maxf(Game.sprint_speed(), 1.0)
 	if not player.is_on_floor():
 		rush = maxf(rush, minf(absf(player.velocity.y) / 14.0, 1.0))
-	audio.set_wind(rush * rush, delta)
+	if audio != null:
+		audio.set_wind(rush * rush, delta)
 
 
 func _notification(what: int) -> void:

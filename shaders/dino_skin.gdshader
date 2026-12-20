@@ -16,6 +16,8 @@ uniform float scale_size = 85.0;
 uniform float feathered = 0.0;
 uniform float damage = 0.0;
 uniform float flash = 0.0;
+// Set by the atmosphere: how strongly eyes shine back in low light.
+global uniform float eye_glow;
 
 varying vec3 rest_pos;
 varying vec3 v_data;
@@ -91,6 +93,7 @@ void fragment() {
 	float height = 0.0;
 	float bump = 0.0;
 	float dist = length(VERTEX);
+	vec3 shine = vec3(0.0);
 
 	if (mask < 0.12) {
 		float n1 = fbm(p * 3.0);
@@ -121,10 +124,10 @@ void fragment() {
 		vec2 sc = voronoi(p * scale_size);
 		float crease = smoothstep(0.0, 0.14, sc.y);
 		float scaly = 1.0 - feathered;
-		col *= mix(1.0, mix(0.66, 1.04, crease), scaly);
+		col *= mix(1.0, mix(0.78, 1.03, crease), scaly);
 		col *= 0.9 + 0.2 * hash3(floor(p * scale_size * 0.5)).x * scaly;
 		height = (1.0 - sc.x) * crease;
-		bump = 0.012 * scaly;
+		bump = 0.008 * scaly;
 		rough = mix(0.74, 0.50, crease * scaly);
 
 		// Plumage: fine streaks that follow the body.
@@ -157,12 +160,14 @@ void fragment() {
 		col = mix(eye_color * 0.25, eye_color, iris);
 		col = mix(col, vec3(0.005), slit);
 		rough = 0.06;
+		shine = eye_color * (1.0 - slit) * eye_glow * 1.8;
 	}
 
 	col = mix(col, vec3(1.0, 0.22, 0.16), flash * 0.55);
 	ALBEDO = col * mix(0.7, 1.0, ao);
 	ROUGHNESS = rough;
 	SPECULAR = 0.45;
+	EMISSION = shine;
 
 	// Bump from the procedural height (no tangents needed).
 	float fade = bump / (1.0 + dist * 0.12);
@@ -175,7 +180,15 @@ void fragment() {
 		vec3 r2 = cross(NORMAL, dpdx);
 		float det = dot(dpdx, r1);
 		vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
-		vec3 bumped = abs(det) * NORMAL - fade * grad;
+		// Limit the tilt. Far away a scale is smaller than a pixel and the slope is noise,
+		// which under a low hard light showed up as bright grit on the shaded side.
+		vec3 tilt = fade * grad;
+		float tilt_len = length(tilt);
+		float tilt_max = 0.4 * abs(det);
+		if (tilt_len > tilt_max) {
+			tilt *= tilt_max / tilt_len;
+		}
+		vec3 bumped = abs(det) * NORMAL - tilt;
 		if (dot(bumped, bumped) > 1e-12) {
 			NORMAL = normalize(bumped);
 		}

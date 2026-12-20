@@ -11,7 +11,7 @@ const CELLS := 384
 const N := CELLS + 1
 const HALF := SIZE * 0.5
 const WATER_LEVEL := 0.0
-const CHUNK_CELLS := 64
+const CHUNK_CELLS := 32
 ## Soft limit for anything that moves; the border mountains start just past it.
 const PLAY_RADIUS := 318.0
 
@@ -100,8 +100,14 @@ func _raw_height(x: float, z: float) -> float:
 	var flat := 1.0 - smoothstep(30.0, 150.0, r)
 	h = lerpf(h, 2.6 + (h - 2.6) * 0.35, flat)
 	# Ring of mountains to close the map.
-	var edge := minf(maxf(r - 328.0, 0.0) / 56.0, 1.5)
-	h += edge * edge * 60.0
+	var edge := minf(maxf(r - 328.0, 0.0) / 56.0, 1.0)
+	h += edge * edge * 44.0
+	if edge > 0.0:
+		# Broad peaks and saddles, so the ring reads as foothills rather than a bowl.
+		# Kept low enough that the painted ranges and the volcano stand above it.
+		var crag := _n_ridge.get_noise_2d(x * 0.5 + 900.0, z * 0.5 - 400.0)
+		var swell := _n_hills.get_noise_2d(x * 1.5 - 300.0, z * 1.5 + 700.0)
+		h += smoothstep(0.0, 0.9, edge) * (maxf(crag + 0.3, 0.0) * 30.0 + swell * 18.0)
 	return h
 
 
@@ -251,6 +257,13 @@ func _build_meshes() -> void:
 			mi.mesh = mesh
 			mi.material_override = material
 			mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+			# The ring of mountains must not shade the map when the sun is low, or
+			# dawn and dusk would leave the whole play area in shadow.
+			var span := CHUNK_CELLS * RES
+			var near_x := maxf(maxf(-HALF + chx * span, -(-HALF + (chx + 1) * span)), 0.0)
+			var near_z := maxf(maxf(-HALF + chz * span, -(-HALF + (chz + 1) * span)), 0.0)
+			if Vector2(near_x, near_z).length() > 300.0:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 
 

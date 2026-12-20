@@ -3,13 +3,14 @@
 A first-person velociraptor game for Godot 4. You run, leap and pounce as a raptor at the
 head of a pack that flows around you like a shoal, and hunt other dinosaurs together.
 
-Everything in the project is generated in code: terrain, plants, dinosaurs, their
-animation and the sounds. There are no imported art or audio assets yet (see
-[Realism and assets](#realism-and-assets)).
+Everything in the project is generated in code: terrain, sky, plants, dinosaurs and
+their animation. There are no imported art or audio assets yet (see
+[Realism and assets](#realism-and-assets)). Sound is switched off for now (see
+[Sound](#sound)).
 
 ## Running it
 
-1. Install Godot **4.4 or newer** (standard build; no .NET needed). Built and tested on 4.6.3.
+1. Install Godot **4.4 or newer** (the standard or the .NET build). Tested on 4.6.3 and 4.7.2.
 2. Open `project.godot` in Godot and press **F5**.
 
 The game opens on the customization screen. Press **Hunt** to start.
@@ -28,6 +29,7 @@ The game opens on the customization screen. Press **Hunt** to start.
 | Claw | Right mouse (causes bleeding; a kick with a bounce in mid-air) | Left trigger |
 | Call the pack / Rally Roar | Q | Y |
 | Send the pack at what you look at | F | X |
+| Change the mood (sky and light) | M | |
 | Customize / pause | Tab or Esc | Back / Start |
 | Fullscreen | F11 | |
 | Show or hide the control hints | H | |
@@ -53,7 +55,13 @@ shakes you off.
   of four abilities (Rally Roar, Air Twist, Blood Rush, Ambush); pack size and whether
   packmates vary. Saved to `user://raptor_profile.json`.
 - **World**: a 768 m seeded map with hills, ridges, rivers, forest, ground cover that
-  follows the player, and a ring of mountains.
+  follows the player, and a ring of snow-capped mountains.
+- **Sky and mood lighting**: five moods (Golden hour, Ember dusk, Moonlit, Misty dawn,
+  Storm light). Each sets the sun or moon, a painted sky with two cloud layers, far
+  ranges and a smoking volcano, fog and light shafts, a colour grade, wind strength,
+  drifting motes (dust, embers or fireflies) and, at night, eyes that shine. The sky
+  drifts from one mood to the next every few minutes; press **M** to jump to the next
+  one, or pick one to hold under Settings, "Sky and light". Storm light has lightning.
 
 ## Project layout
 
@@ -69,10 +77,10 @@ scripts/
   player/                   first-person controller and the visible snout and claws
   pack/                     pack members and the pack manager
   enemies/                  wildlife AI and spawning
-  fx/                       particles and synthesised audio
+  fx/                       particles and synthesised audio (audio is switched off)
   ui/                       HUD and the menu / customization screen
   dev/                      gallery and the scripted smoke test
-shaders/                    terrain, ground cover, fronds, skin, feathers, water
+shaders/                    sky, terrain, ground cover, fronds, skin, feathers, water
 ```
 
 ### Where to tune things
@@ -85,6 +93,9 @@ shaders/                    terrain, ground cover, fronds, skin, feathers, water
   body plan and behaviour numbers. Copy one to add a new animal.
 - **Pack behaviour**: `_follow()` and `_hunt()` in `scripts/pack/pack_member.gd`.
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
+- **Moods**: `MOODS` at the top of `scripts/world/atmosphere.gd`. Each mood is one
+  dictionary of colours and numbers; copy one to add another. The sky itself is painted
+  in `shaders/sky.gdshader`.
 
 ## Realism and assets
 
@@ -98,11 +109,18 @@ arranged so those can be dropped in without touching gameplay:
   through a handful of `anim_*` values, so it can be replaced by a scene with an imported
   model and an `AnimationTree` that reads the same values.
 - `AudioBank.streams` maps sound names to streams. Replace any entry with a recording.
+  (Sound is currently off; see [Sound](#sound).)
 - Trees, ferns and rocks are MultiMeshes built in `vegetation.gd`; swap the generated
   meshes for scanned ones.
 
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
+
+## Sound
+
+Sound is switched off. The first build synthesised every sound in code, and those were
+placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the top of
+`scripts/game.gd` to bring it back, along with the volume slider in the menu.
 
 ## Developer tools
 
@@ -117,11 +135,18 @@ cascades), Ultra (adds SDFGI and SSIL).
 
   With a window and a folder it also saves screenshots:
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
+- **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
+
+  ```
+  godot --path . res://scenes/dev_gallery.tscn -- --moods=C:/tmp/moods --quality=2
+  ```
+
+  Add `--only=2` to render a single mood (the number is its place in `MOODS`, from 0).
 
 ## Not built yet
 
-- Authored models, animation and recorded sound (see above).
+- Authored models and animation (see above), and recorded sound.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
-- Day/night and weather.
+- Rain, and a true day/night clock (the moods are fixed looks, not times of day).
 - Multiplayer.

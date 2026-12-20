@@ -30,6 +30,17 @@ window/stretch/aspect="expand"
 common/physics_ticks_per_second=60
 common/physics_interpolation=true
 
+[shader_globals]
+
+eye_glow={
+"type": "float",
+"value": 0.0
+}
+wind_gust={
+"type": "float",
+"value": 1.0
+}
+
 [rendering]
 
 lights_and_shadows/directional_shadow/size=4096

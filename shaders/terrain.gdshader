@@ -80,9 +80,13 @@ void fragment() {
 	rock *= 1.0 - 0.15 * (0.5 + 0.5 * sin(wpos.y * 2.2 + rn * 9.0)) * (1.0 - smoothstep(60.0, 160.0, dist));
 	col = mix(col, rock, rock_w);
 
+	// Snow on the high crests of the mountain ring.
+	float snow = smoothstep(58.0, 80.0, wpos.y + (n_mid - 0.5) * 34.0) * (1.0 - smoothstep(0.34, 0.62, slope));
+	col = mix(col, vec3(0.86, 0.89, 0.94), snow);
+
 	col *= mix(1.0, 0.8 + 0.4 * n_micro, micro_fade);
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.93, 0.82, rock_w), 0.35, wet * 0.8);
+	ROUGHNESS = mix(mix(mix(0.93, 0.82, rock_w), 0.35, wet * 0.8), 0.6, snow);
 	SPECULAR = 0.35;
 
 	// World-space detail normal from two scales of the cellular normal map.

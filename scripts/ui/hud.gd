@@ -7,7 +7,8 @@ const HINTS := [
 	"WASD  move      Shift  sprint      Space  jump",
 	"Hold Ctrl to stalk, then Space to pounce where you look",
 	"Left mouse  bite      Right mouse  claw      Q  call the pack",
-	"F  send the pack at what you are looking at      Tab  customize      H  hide this",
+	"F  send the pack at what you are looking at      M  change the mood",
+	"Tab  customize      H  hide this",
 ]
 
 var show_hints := true
@@ -161,8 +162,8 @@ func _draw() -> void:
 
 	if _hint_time > 0.0:
 		var a2 := clampf(_hint_time, 0.0, 1.0)
-		var top := h - 190.0
-		draw_rect(Rect2(c.x - 420.0, top - 30.0, 840.0, 128.0), Color(0, 0, 0, 0.35 * a2))
+		var top := h - 218.0
+		draw_rect(Rect2(c.x - 420.0, top - 30.0, 840.0, 156.0), Color(0, 0, 0, 0.35 * a2))
 		for i in HINTS.size():
 			_text(Vector2(c.x - 400.0, top + float(i) * 28.0), HINTS[i], 19, Color(1, 1, 1, 0.9 * a2), HORIZONTAL_ALIGNMENT_CENTER, 800.0)
 

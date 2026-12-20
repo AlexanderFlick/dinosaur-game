@@ -366,9 +366,21 @@ func _build_settings() -> Control:
 	var bob := _slider(0.0, 1.5, 0.05, func(v: float) -> void: _set_setting("camera_bob", v))
 	bob.set_meta("setting", "camera_bob")
 	_field(grid, "Head bob", bob)
-	var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
-	vol.set_meta("setting", "volume")
-	_field(grid, "Volume", vol)
+	if Game.SOUND_ENABLED:
+		var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
+		vol.set_meta("setting", "volume")
+		_field(grid, "Volume", vol)
+	# Mood: the first entry lets the sky drift through all of them.
+	var mood := OptionButton.new()
+	mood.add_item("Drift through all")
+	for mood_name in Atmosphere.mood_names():
+		mood.add_item(mood_name)
+	mood.set_meta("setting", "mood")
+	mood.set_meta("offset", 1)
+	mood.item_selected.connect(func(i: int) -> void:
+		if not _syncing:
+			_set_setting("mood", i - 1))
+	_field(grid, "Sky and light", mood)
 	var quality := OptionButton.new()
 	for q in Game.QUALITY_NAMES:
 		quality.add_item(q)
@@ -408,6 +420,7 @@ Bite                             Left mouse  (bite a carcass to feed and heal)
 Claw                            Right mouse  (causes bleeding; kicks in mid-air)
 Call the pack              Q  (Rally Roar if you chose it)
 Send the pack             F while looking at an animal
+Change the mood          M  (or pick one under Settings)
 Customize / pause       Tab or Esc
 Fullscreen                    F11
 
@@ -444,7 +457,7 @@ func sync() -> void:
 			if c is HSlider:
 				(c as HSlider).value = float(Game.settings[k])
 			elif c is OptionButton:
-				(c as OptionButton).selected = int(Game.settings[k])
+				(c as OptionButton).selected = int(Game.settings[k]) + int(c.get_meta("offset", 0))
 			elif c is CheckBox:
 				(c as CheckBox).button_pressed = bool(Game.settings[k])
 	_syncing = false

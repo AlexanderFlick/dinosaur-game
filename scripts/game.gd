@@ -9,6 +9,9 @@ signal profile_changed
 signal settings_changed
 
 const SAVE_PATH := "user://raptor_profile.json"
+## Master switch for audio. Off for now: the synthesised sounds were placeholders.
+## Set this to true to bring them back (see scripts/fx/audio_bank.gd).
+const SOUND_ENABLED := false
 
 const STAT_KEYS := ["legs", "spring", "jaws", "hide"]
 const STAT_NAMES := {"legs": "Legs", "spring": "Spring", "jaws": "Jaws", "hide": "Hide"}
@@ -91,6 +94,8 @@ static func default_settings() -> Dictionary:
 		"invert_y": false,
 		"volume": 0.8,
 		"camera_bob": 1.0,
+		# -1 drifts through the moods; 0 and up holds one (see Atmosphere.MOODS).
+		"mood": -1,
 	}
 
 
@@ -121,6 +126,7 @@ func _setup_input() -> void:
 	_keys("customize", [KEY_TAB])
 	_keys("pause", [KEY_ESCAPE])
 	_keys("fullscreen", [KEY_F11])
+	_keys("next_mood", [KEY_M])
 	_mouse("bite", MOUSE_BUTTON_LEFT)
 	_mouse("claw", MOUSE_BUTTON_RIGHT)
 	# Gamepad
