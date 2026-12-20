@@ -1,0 +1,609 @@
+class_name DinoBody
+extends Node3D
+## The visible dinosaur: a skinned mesh and skeleton generated from a Species entry,
+## plus procedural animation (gait, tail, neck, jaw). No gameplay lives here; owners
+## drive it through the anim_* fields and call animate() once per frame.
+##
+## Every bone has an identity rest orientation, so pose rotations are plain rotations
+## about the model axes: +X pitches forward-pointing parts up and swings hanging limbs
+## forward, +Y yaws left, +Z rolls to the left.
+
+const SUB := 3
+const SIDES := 10
+
+var spec: Dictionary
+var look: Dictionary
+var skeleton: Skeleton3D
+var mesh_instance: MeshInstance3D
+var skin_mat: ShaderMaterial
+var feather_mat: ShaderMaterial
+var bone: Dictionary = {}
+var bone_global: Dictionary = {}
+var bone_local: Dictionary = {}
+var run_speed := 16.0
+
+# Animation inputs.
+var anim_speed := 0.0
+var anim_turn := 0.0
+var anim_pitch := 0.0
+var anim_air := 0.0
+var anim_pounce := 0.0
+var anim_crouch := 0.0
+var anim_bite := 0.0
+var anim_lunge := 0.0
+var anim_claw := 0.0
+var anim_dead := 0.0
+var anim_flinch := 0.0
+var anim_head_down := 0.0
+var look_yaw := 0.0
+var look_pitch := 0.0
+var phase := 0.0
+var hide_head := false
+
+var _time := 0.0
+var _turn_s := 0.0
+var _look_yaw_s := 0.0
+var _look_pitch_s := 0.0
+var _tail_yaw := PackedFloat32Array([0, 0, 0, 0, 0])
+var _quad := false
+var _head_base := Vector3.ZERO
+var _head_axis := Vector3.FORWARD
+var _head_up := Vector3.UP
+var _head_len := 0.5
+
+
+func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) -> void:
+	spec = p_spec
+	_quad = bool(spec["quadruped"])
+	run_speed = float(spec["run"])
+	_time = randf() * 10.0
+	phase = randf()
+	for c in get_children():
+		c.queue_free()
+	bone.clear()
+	bone_global.clear()
+	bone_local.clear()
+	skeleton = Skeleton3D.new()
+	skeleton.name = "Skeleton"
+	add_child(skeleton)
+	_build_skeleton()
+
+	skin_mat = ShaderMaterial.new()
+	skin_mat.shader = load("res://shaders/dino_skin.gdshader")
+	feather_mat = ShaderMaterial.new()
+	feather_mat.shader = load("res://shaders/feather.gdshader")
+
+	var feather_level := int(p_look.get("feathers", 0)) if bool(spec["feathers"]) else 0
+	var mesh := _build_mesh(feather_level)
+	mesh_instance = MeshInstance3D.new()
+	mesh_instance.name = "Mesh"
+	mesh_instance.mesh = mesh
+	skeleton.add_child(mesh_instance)
+	mesh_instance.skin = skeleton.create_skin_from_rest_transforms()
+	mesh_instance.skeleton = NodePath("..")
+	mesh_instance.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	mesh_instance.extra_cull_margin = 1.5
+	if shadow_only:
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	apply_look(p_look)
+
+
+## Colours and pattern can change without rebuilding; feathers and species cannot.
+func apply_look(p_look: Dictionary) -> void:
+	look = p_look
+	skin_mat.set_shader_parameter("base_color", look.get("base_color", spec["base_color"]))
+	skin_mat.set_shader_parameter("belly_color", look.get("belly_color", spec["belly_color"]))
+	skin_mat.set_shader_parameter("pattern_color", look.get("pattern_color", spec["pattern_color"]))
+	skin_mat.set_shader_parameter("eye_color", look.get("eye_color", spec["eye_color"]))
+	skin_mat.set_shader_parameter("pattern_type", int(look.get("pattern", spec["pattern"])))
+	skin_mat.set_shader_parameter("pattern_scale", float(look.get("pattern_scale", spec["pattern_scale"])))
+	skin_mat.set_shader_parameter("scale_size", float(spec["scale_size"]))
+	var level := int(look.get("feathers", 0)) if bool(spec["feathers"]) else 0
+	skin_mat.set_shader_parameter("feathered", [0.0, 0.0, 0.3, 1.0][clampi(level, 0, 3)])
+	var fc: Color = look.get("feather_color", Color(0.16, 0.12, 0.09))
+	feather_mat.set_shader_parameter("feather_color", fc)
+	feather_mat.set_shader_parameter("tip_color", fc.lightened(0.25))
+	var s := float(look.get("size", 1.0))
+	scale = Vector3(s, s, s)
+
+
+func set_damage(frac: float) -> void:
+	skin_mat.set_shader_parameter("damage", clampf(frac, 0.0, 1.0))
+
+
+func set_flash(v: float) -> void:
+	skin_mat.set_shader_parameter("flash", v)
+
+
+func bone_transform(bone_name: String) -> Transform3D:
+	return skeleton.global_transform * skeleton.get_bone_global_pose(int(bone[bone_name]))
+
+
+## World position of the snout tip, for bite effects.
+func mouth_position() -> Vector3:
+	var xf := bone_transform("head")
+	var local: Vector3 = (_head_base + _head_axis * _head_len * 0.8) - (bone_global["head"] as Vector3)
+	return xf * local
+
+
+# --------------------------------------------------------------------------- skeleton
+
+func _key_pos(k: Array) -> Vector3:
+	return Vector3(0.0, float(k[1]), -float(k[0]))
+
+
+func _add_bone(bone_name: String, global_origin: Vector3, parent_name: String) -> int:
+	skeleton.add_bone(bone_name)
+	var idx := skeleton.get_bone_count() - 1
+	var local := global_origin
+	if parent_name != "":
+		skeleton.set_bone_parent(idx, int(bone[parent_name]))
+		local = global_origin - (bone_global[parent_name] as Vector3)
+	skeleton.set_bone_rest(idx, Transform3D(Basis.IDENTITY, local))
+	skeleton.set_bone_pose_position(idx, local)
+	bone[bone_name] = idx
+	bone_global[bone_name] = global_origin
+	bone_local[bone_name] = local
+	return idx
+
+
+func _build_skeleton() -> void:
+	var keys: Array = spec["spine"]
+	var first: Dictionary = {}
+	var last: Dictionary = {}
+	for i in keys.size():
+		var n: String = keys[i][5]
+		if not first.has(n):
+			first[n] = i
+		last[n] = i
+	_add_bone("hips", _key_pos(keys[int(first["hips"])]), "")
+	var parent := "hips"
+	for n: String in ["spine1", "spine2", "neck1", "neck2", "head"]:
+		var i: int = first[n]
+		_add_bone(n, _key_pos(keys[i - 1]).lerp(_key_pos(keys[i]), 0.5), parent)
+		parent = n
+	parent = "hips"
+	for n: String in ["tail1", "tail2", "tail3", "tail4", "tail5"]:
+		var i: int = last[n]
+		_add_bone(n, _key_pos(keys[i]).lerp(_key_pos(keys[i + 1]), 0.5), parent)
+		parent = n
+
+	# Head frame.
+	var head: Dictionary = spec["head"]
+	var pitch := deg_to_rad(float(head["pitch"]))
+	_head_axis = Vector3(0.0, sin(pitch), -cos(pitch))
+	_head_up = Vector3(0.0, cos(pitch), sin(pitch))
+	_head_len = float(head["len"])
+	var head_key := _key_pos(keys[int(first["head"])])
+	_head_base = head_key - _head_up * (float(head["h"]) * 0.5) - _head_axis * (_head_len * 0.04)
+	_add_bone("jaw", _head_base + _head_axis * (_head_len * 0.06) - _head_up * 0.004, "head")
+
+	var leg: Dictionary = spec["leg"]
+	var arm: Dictionary = spec["arm"]
+	for side_name: String in ["L", "R"]:
+		var side := -1.0 if side_name == "L" else 1.0
+		_add_bone("thigh_" + side_name, Species.pos(leg["hip"], side), "hips")
+		_add_bone("shin_" + side_name, Species.pos(leg["knee"], side), "thigh_" + side_name)
+		_add_bone("meta_" + side_name, Species.pos(leg["ankle"], side), "shin_" + side_name)
+		_add_bone("foot_" + side_name, Species.pos(leg["toe"], side), "meta_" + side_name)
+		_add_bone("arm_" + side_name, Species.pos(arm["shoulder"], side), "spine2")
+		_add_bone("forearm_" + side_name, Species.pos(arm["elbow"], side), "arm_" + side_name)
+		_add_bone("hand_" + side_name, Species.pos(arm["wrist"], side), "forearm_" + side_name)
+
+
+# --------------------------------------------------------------------------- mesh
+
+static func _cr(a: float, b: float, c: float, d: float, t: float) -> float:
+	return 0.5 * ((2.0 * b) + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (-a + 3.0 * b - 3.0 * c + d) * t * t * t)
+
+
+func _build_mesh(feather_level: int) -> ArrayMesh:
+	var m := DinoMesh.new()
+	_build_spine(m)
+	_build_head(m)
+	_build_limbs(m)
+	var mesh := m.commit(skin_mat)
+	if feather_level > 0:
+		var fm := DinoMesh.new()
+		_build_feathers(fm, feather_level)
+		fm.commit(feather_mat, mesh)
+	return mesh
+
+
+func _build_spine(m: DinoMesh) -> void:
+	var keys: Array = spec["spine"]
+	var n := keys.size()
+	var rings: Array = []
+	var dist := 0.0
+	var prev_c := _key_pos(keys[0])
+	for i in n:
+		var steps := SUB if i < n - 1 else 1
+		for j in steps:
+			var t := float(j) / SUB
+			var k0: Array = keys[maxi(i - 1, 0)]
+			var k1: Array = keys[i]
+			var k2: Array = keys[mini(i + 1, n - 1)]
+			var k3: Array = keys[mini(i + 2, n - 1)]
+			var f := _cr(k0[0], k1[0], k2[0], k3[0], t)
+			var y := _cr(k0[1], k1[1], k2[1], k3[1], t)
+			var rx := maxf(_cr(k0[2], k1[2], k2[2], k3[2], t), 0.004)
+			var top := maxf(_cr(k0[3], k1[3], k2[3], k3[3], t), 0.004)
+			var bot := maxf(_cr(k0[4], k1[4], k2[4], k3[4], t), 0.004)
+			var c := Vector3(0.0, y, -f)
+			dist += c.distance_to(prev_c)
+			prev_c = c
+			var b0: int = bone[k1[5]]
+			var b1: int = bone[k2[5]]
+			rings.append(DinoMesh.ring(c, rx, top, bot, b0, b1, smoothstep(0.0, 1.0, t), dist))
+	m.add_loft(rings, SIDES, DinoMesh.MASK_SKIN, true, true)
+
+
+## Width/height multipliers along the skull, as [t, width, height] rows.
+func _skull_profile() -> Array:
+	var head: Dictionary = spec["head"]
+	if bool(head["beak"]):
+		return [[-0.06, 0.55, 0.60], [0.08, 0.95, 0.95], [0.25, 1.0, 1.0], [0.48, 0.80, 0.82], [0.70, 0.52, 0.62], [0.88, 0.30, 0.44], [1.0, 0.10, 0.16]]
+	return [[-0.06, 0.55, 0.60], [0.08, 0.95, 0.95], [0.25, 1.0, 1.0], [0.46, 0.80, 0.80], [0.70, 0.58, 0.62], [0.90, 0.46, 0.50], [1.0, 0.30, 0.30]]
+
+
+func _skull_width_at(t: float) -> float:
+	var prof := _skull_profile()
+	for i in prof.size() - 1:
+		var a: Array = prof[i]
+		var b: Array = prof[i + 1]
+		if t <= float(b[0]):
+			return lerpf(a[1], b[1], clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
+	return float(prof[prof.size() - 1][1])
+
+
+func _build_head(m: DinoMesh) -> void:
+	var head: Dictionary = spec["head"]
+	var hb: int = bone["head"]
+	var jb: int = bone["jaw"]
+	var w := float(head["w"])
+	var h := float(head["h"])
+	var jaw_d := float(head["jaw"])
+	var right := Vector3.RIGHT
+	var beak := bool(head["beak"])
+
+	var rings: Array = []
+	for row: Array in _skull_profile():
+		var t: float = row[0]
+		var hook := (-h * 0.35 * smoothstep(0.75, 1.0, t)) if beak else 0.0
+		var c := _head_base + _head_axis * (t * _head_len) + _head_up * hook
+		rings.append(DinoMesh.ring(c, w * float(row[1]), h * float(row[2]) * 1.5, h * 0.14, hb, hb, 0.0, t))
+	m.add_loft(rings, SIDES, DinoMesh.MASK_SKIN, true, true, -1.0, -1)
+
+	var jaw_rows := [[0.04, 0.80, 1.0], [0.30, 0.86, 0.92], [0.60, 0.58, 0.66], [0.84, 0.42, 0.46], [0.96, 0.24, 0.24]]
+	var jrings: Array = []
+	for row: Array in jaw_rows:
+		var t: float = row[0]
+		var c := _head_base + _head_axis * (t * _head_len) - _head_up * 0.004
+		jrings.append(DinoMesh.ring(c, w * _skull_width_at(t) * 0.88, h * 0.08, jaw_d * float(row[2]), jb, jb, 0.0, t))
+	m.add_loft(jrings, SIDES, DinoMesh.MASK_SKIN, true, true, 0.25, 1)
+
+	# Teeth.
+	var teeth := int(head["teeth"])
+	var tooth := float(head["tooth"])
+	if teeth > 0:
+		for k in teeth:
+			var t := lerpf(0.34, 0.96, float(k) / float(teeth - 1))
+			var size := tooth * (0.65 + 0.35 * sin(float(k) * 2.4 + 1.0) * sin(float(k) * 2.4 + 1.0))
+			var rx := w * _skull_width_at(t)
+			for side: float in [-1.0, 1.0]:
+				var base := _head_base + _head_axis * (t * _head_len) + right * (rx * 0.9 * side) - _head_up * (h * 0.06)
+				m.add_spike(base, base - _head_up * size - _head_axis * (size * 0.25), size * 0.28, hb, DinoMesh.MASK_TOOTH, Vector3.ZERO, 4)
+				var t2 := t + 0.5 * 0.62 / float(teeth)
+				if t2 < 0.95:
+					var rx2 := w * _skull_width_at(t2) * 0.80
+					var base2 := _head_base + _head_axis * (t2 * _head_len) + right * (rx2 * side) + _head_up * (h * 0.02)
+					m.add_spike(base2, base2 + _head_up * (size * 0.7), size * 0.24, jb, DinoMesh.MASK_TOOTH, Vector3.ZERO, 4)
+
+	# Eyes with a brow ridge.
+	var eye := float(head["eye"])
+	for side: float in [-1.0, 1.0]:
+		var ep := _head_base + _head_axis * (0.24 * _head_len) + right * (w * 0.88 * side) + _head_up * (h * 0.78)
+		var out := Vector3(side, 0.0, 0.0)
+		var eb := Basis(out, _head_up, out.cross(_head_up))
+		m.add_ellipsoid(ep, Vector3(eye * 0.55, eye, eye), eb, hb, DinoMesh.MASK_EYE)
+		m.add_ellipsoid(ep + _head_up * (eye * 1.05) + _head_axis * (eye * 0.2), Vector3(eye * 0.9, eye * 0.55, eye * 1.9), eb, hb, DinoMesh.MASK_SKIN, 0.95)
+
+	# Ceratopsian frill and horns.
+	if head.has("frill"):
+		var fr: Array = head["frill"]
+		var tilt := deg_to_rad(38.0)
+		var fy := (_head_up * cos(tilt) - _head_axis * sin(tilt)).normalized()
+		var fz := (_head_axis * cos(tilt) + _head_up * sin(tilt)).normalized()
+		var centre := _head_base + _head_axis * (0.02 * _head_len) + fy * (float(fr[1]) * 0.62)
+		m.add_ellipsoid(centre, Vector3(float(fr[0]), float(fr[1]), 0.09), Basis(right, fy, fz), hb, DinoMesh.MASK_SKIN, 0.9, 8, 14)
+	if head.has("horns"):
+		var hn: Array = head["horns"]
+		for side: float in [-1.0, 1.0]:
+			var base := _head_base + _head_axis * (0.26 * _head_len) + right * (w * 0.55 * side) + _head_up * (h * 1.25)
+			var dir := (_head_axis * 0.78 + _head_up * 0.62 + right * (0.12 * side)).normalized()
+			m.add_spike(base, base + dir * float(hn[0]), 0.1, hb, DinoMesh.MASK_TOOTH, _head_axis * 0.12, 7)
+		var nbase := _head_base + _head_axis * (0.74 * _head_len) + _head_up * (h * 0.7)
+		m.add_spike(nbase, nbase + (_head_up * 0.9 + _head_axis * 0.3).normalized() * float(hn[1]), 0.08, hb, DinoMesh.MASK_TOOTH, Vector3.ZERO, 6)
+
+
+func _limb(m: DinoMesh, joints: Array, radii: Array, bones_idx: Array, flat: float) -> void:
+	var rings: Array = []
+	var segs := joints.size() - 1
+	var v := 0.0
+	for s in segs:
+		var a: Vector3 = joints[s]
+		var b: Vector3 = joints[s + 1]
+		var ra: float = radii[s]
+		var rb: float = radii[s + 1]
+		var b_this: int = bones_idx[s]
+		var steps := [0.0, 0.3, 0.65] if s == 0 else [0.3, 0.65]
+		for t: float in steps:
+			var c := a.lerp(b, t)
+			if s == 0 and t == 0.0:
+				c = a + (a - b) * 0.15
+			var r := lerpf(ra, rb, t) * (1.0 + 0.16 * sin(t * PI))
+			var squash := lerpf(flat, 1.0, float(s) / float(segs))
+			rings.append(DinoMesh.ring(c, r * squash, r / squash, r / squash, b_this, b_this, 0.0, v + t))
+		# Joint ring shared between this bone and the next.
+		var b_next: int = bones_idx[mini(s + 1, bones_idx.size() - 1)]
+		var w := 0.5 if b_next != b_this else 0.0
+		rings.append(DinoMesh.ring(b, rb, rb, rb, b_this, b_next, w, v + 1.0))
+		v += 1.0
+	m.add_loft(rings, 8, DinoMesh.MASK_SKIN, true, true, 0.72)
+
+
+func _build_limbs(m: DinoMesh) -> void:
+	var leg: Dictionary = spec["leg"]
+	var arm: Dictionary = spec["arm"]
+	for side_name: String in ["L", "R"]:
+		var side := -1.0 if side_name == "L" else 1.0
+		var hip := Species.pos(leg["hip"], side)
+		var knee := Species.pos(leg["knee"], side)
+		var ankle := Species.pos(leg["ankle"], side)
+		var toe := Species.pos(leg["toe"], side)
+		var lb := [int(bone["thigh_" + side_name]), int(bone["shin_" + side_name]), int(bone["meta_" + side_name]), int(bone["foot_" + side_name])]
+		_limb(m, [hip, knee, ankle, toe], leg["r"], lb, 0.8)
+		_build_toes(m, toe, side, lb[3], float(leg["toe_len"]), float(leg["toe_r"]), float(leg["claw"]), bool(leg["sickle"]), 3)
+
+		var shoulder := Species.pos(arm["shoulder"], side)
+		var elbow := Species.pos(arm["elbow"], side)
+		var wrist := Species.pos(arm["wrist"], side)
+		var hand := Species.pos(arm["hand"], side)
+		var ab := [int(bone["arm_" + side_name]), int(bone["forearm_" + side_name]), int(bone["hand_" + side_name]), int(bone["hand_" + side_name])]
+		_limb(m, [shoulder, elbow, wrist, hand], arm["r"], ab, 0.85)
+		if bool(arm["is_leg"]):
+			_build_toes(m, hand, side, ab[2], float(leg["toe_len"]), float(leg["toe_r"]), float(arm["claw"]), false, 3)
+		else:
+			var claws := int(arm["claws"])
+			var cl := float(arm["claw"])
+			var fwd := (hand - wrist).normalized()
+			for c in claws:
+				var spread := (float(c) - float(claws - 1) * 0.5) * 0.5
+				var dir := (fwd + Vector3(spread * 0.5, -0.25, 0.0)).normalized()
+				m.add_spike(hand - fwd * 0.01, hand + dir * cl, cl * 0.2, ab[2], DinoMesh.MASK_CLAW, Vector3(0.0, -cl * 0.45, 0.0), 5)
+
+
+func _build_toes(m: DinoMesh, toe_base: Vector3, side: float, foot_bone: int, toe_len: float, toe_r: float, claw: float, sickle: bool, count: int) -> void:
+	for t in count:
+		var splay := (float(t) - float(count - 1) * 0.5) * 0.42
+		# Toe 0 is the innermost one (towards the body's centre line).
+		var dir := Vector3(sin(splay) * side, 0.0, -cos(splay))
+		var length := toe_len * (1.0 if t == 1 else 0.82)
+		var end_y := toe_r * 0.9
+		var is_sickle := sickle and t == 0
+		if is_sickle:
+			length *= 0.62
+			end_y = toe_base.y + toe_r * 1.2
+		var end := Vector3(toe_base.x, 0.0, toe_base.z) + dir * length + Vector3.UP * end_y
+		var mid := toe_base.lerp(end, 0.55) + Vector3.UP * (toe_r * 0.5)
+		var rings := [
+			DinoMesh.ring(toe_base, toe_r * 1.2, toe_r * 1.2, toe_r * 1.2, foot_bone),
+			DinoMesh.ring(mid, toe_r, toe_r, toe_r, foot_bone),
+			DinoMesh.ring(end, toe_r * 0.75, toe_r * 0.75, toe_r * 0.75, foot_bone),
+		]
+		m.add_loft(rings, 6, DinoMesh.MASK_SKIN, false, true, 0.6)
+		if is_sickle:
+			var tip := end + dir * (claw * 1.3) + Vector3.UP * (claw * 1.5)
+			m.add_spike(end, tip, toe_r * 0.95, foot_bone, DinoMesh.MASK_CLAW, Vector3.DOWN * (claw * 2.0) + dir * (claw * 0.6), 6)
+		else:
+			m.add_spike(end, end + dir * claw + Vector3.DOWN * (end_y * 0.5), toe_r * 0.7, foot_bone, DinoMesh.MASK_CLAW, Vector3.DOWN * (claw * 0.3), 5)
+
+
+func _card(m: DinoMesh, base: Vector3, dir: Vector3, side: Vector3, length: float, width: float, b: int, droop: Vector3 = Vector3.ZERO) -> void:
+	var start := m.vertex_count()
+	for s in 3:
+		var t := float(s) / 2.0
+		var c := base + dir * (length * t) + droop * (t * t)
+		m.add_vertex(c - side * (width * 0.5), Vector2(0.0, t), Color(1, 1, 0, 1), b, b, 0.0)
+		m.add_vertex(c + side * (width * 0.5), Vector2(1.0, t), Color(1, 1, 0, 1), b, b, 0.0)
+	for s in 2:
+		var a := start + s * 2
+		m.indices.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])
+
+
+func _build_feathers(m: DinoMesh, level: int) -> void:
+	var keys: Array = spec["spine"]
+	var head: Dictionary = spec["head"]
+	var h := float(head["h"])
+	# Quill crest down the back of the head and neck.
+	var crest: Array = []
+	for i in 7:
+		var t := lerpf(0.46, -0.04, float(i) / 6.0)
+		crest.append([_head_base + _head_axis * (t * _head_len) + _head_up * (h * 1.45), "head"])
+	for i in keys.size():
+		var n: String = keys[i][5]
+		if n == "neck1" or n == "neck2":
+			var c := _key_pos(keys[i])
+			crest.append([c + Vector3.UP * (float(keys[i][3]) * 0.9), n])
+			if i + 1 < keys.size():
+				var c2 := c.lerp(_key_pos(keys[i + 1]), 0.5)
+				crest.append([c2 + Vector3.UP * (float(keys[i][3]) * 0.85), n])
+	var q := 0
+	for entry: Array in crest:
+		var p: Vector3 = entry[0]
+		var tilt := (0.35 if q % 2 == 0 else -0.35)
+		var dir := (Vector3.UP * 0.75 + Vector3.BACK * 0.65 + Vector3.RIGHT * tilt * 0.4).normalized()
+		_card(m, p - dir * 0.02, dir, Vector3.RIGHT, 0.19 + 0.05 * sin(float(q) * 1.7), 0.05, int(bone[entry[1]]), Vector3.BACK * 0.04)
+		q += 1
+	if level < 2:
+		return
+	# Arm fans.
+	var arm: Dictionary = spec["arm"]
+	for side_name: String in ["L", "R"]:
+		var side := -1.0 if side_name == "L" else 1.0
+		var elbow := Species.pos(arm["elbow"], side)
+		var wrist := Species.pos(arm["wrist"], side)
+		var hand := Species.pos(arm["hand"], side)
+		var out := Vector3(side, 0.0, 0.0)
+		for i in 8:
+			var t := float(i) / 7.0
+			var p := elbow.lerp(wrist, t * 1.25) if t < 0.8 else wrist.lerp(hand, (t - 0.8) * 5.0)
+			var dir := (Vector3.BACK * 0.8 + Vector3.DOWN * 0.55 + out * 0.12).normalized()
+			var b_name := ("forearm_" if t < 0.8 else "hand_") + side_name
+			_card(m, p + out * 0.02, dir, (out * 0.3 + Vector3.UP * 0.95).normalized(), lerpf(0.16, 0.30, t), 0.085, int(bone[b_name]), Vector3.DOWN * 0.06)
+	# Tail fan.
+	for i in keys.size():
+		var n: String = keys[i][5]
+		if n == "tail5" or n == "tail4":
+			var c := _key_pos(keys[i])
+			var next_c := _key_pos(keys[i + 1]) if i + 1 < keys.size() else c
+			for j in 3:
+				var p := c.lerp(next_c, float(j) / 3.0)
+				for side: float in [-1.0, 1.0]:
+					var dir := (Vector3.BACK * 0.84 + Vector3.RIGHT * (0.52 * side) + Vector3.UP * 0.1).normalized()
+					_card(m, p, dir, Vector3.UP.cross(dir).normalized(), 0.30, 0.10, int(bone[n]))
+	if level < 3:
+		return
+	# Full plumage: mane along the back and trailing feathers on the thighs.
+	for i in keys.size():
+		var n: String = keys[i][5]
+		if n == "spine1" or n == "spine2" or n == "hips" or n == "tail1":
+			var c := _key_pos(keys[i])
+			for j in 3:
+				var p := c + Vector3.BACK * (0.12 * (float(j) - 1.0)) + Vector3.UP * (float(keys[i][3]) * 0.9)
+				var tilt := 0.3 if j % 2 == 0 else -0.3
+				var dir := (Vector3.UP * 0.5 + Vector3.BACK * 0.85 + Vector3.RIGHT * tilt * 0.3).normalized()
+				_card(m, p, dir, Vector3.RIGHT, 0.16, 0.07, int(bone[n]), Vector3.DOWN * 0.03)
+	var leg: Dictionary = spec["leg"]
+	for side_name: String in ["L", "R"]:
+		var side := -1.0 if side_name == "L" else 1.0
+		var hip := Species.pos(leg["hip"], side)
+		var knee := Species.pos(leg["knee"], side)
+		var out := Vector3(side, 0.0, 0.0)
+		for i in 5:
+			var p := hip.lerp(knee, 0.15 + 0.17 * float(i)) + Vector3.BACK * 0.07 + out * 0.06
+			_card(m, p, (Vector3.BACK * 0.8 + Vector3.DOWN * 0.6).normalized(), out, 0.24, 0.09, int(bone["thigh_" + side_name]), Vector3.DOWN * 0.04)
+
+
+# --------------------------------------------------------------------------- animation
+
+func _rot(bone_name: String, x: float, y: float = 0.0, z: float = 0.0) -> void:
+	skeleton.set_bone_pose_rotation(int(bone[bone_name]), Quaternion.from_euler(Vector3(x, y, z)))
+
+
+func animate(delta: float) -> void:
+	if skeleton == null:
+		return
+	_time += delta
+	var live := 1.0 - anim_dead
+	var sfrac := clampf(absf(anim_speed) / run_speed, 0.0, 1.25)
+	var s01 := minf(sfrac, 1.0)
+	var moving := smoothstep(0.01, 0.1, sfrac) * live
+	var stride := lerpf(float(spec["stride_walk"]), float(spec["stride_run"]), s01) * scale.x
+	phase = fposmod(phase + anim_speed * delta / maxf(stride, 0.1), 1.0)
+	var ph := phase * TAU
+	var swing := float(spec["leg_swing"]) * lerpf(0.4, 1.0, s01) * moving
+	_turn_s = lerpf(_turn_s, anim_turn, 1.0 - exp(-7.0 * delta))
+	_look_yaw_s = lerpf(_look_yaw_s, clampf(look_yaw, -1.3, 1.3), 1.0 - exp(-6.0 * delta))
+	_look_pitch_s = lerpf(_look_pitch_s, clampf(look_pitch, -0.7, 0.7), 1.0 - exp(-6.0 * delta))
+	var breath := sin(_time * 1.6)
+	var idle := (1.0 - moving) * live
+
+	# Root: bob with the stride, sink into a crouch, bank into turns.
+	var hip_rest: Vector3 = bone_local["hips"]
+	var bob := -cos(ph * 2.0) * float(spec["bob"]) * moving
+	var crouch_drop := anim_crouch * hip_rest.y * 0.30
+	var dead_drop := anim_dead * hip_rest.y * 0.12
+	skeleton.set_bone_pose_position(int(bone["hips"]), hip_rest + Vector3(0.0, bob - crouch_drop - dead_drop + breath * 0.004 * idle, 0.0))
+	var bank := clampf(_turn_s * 0.11 * (0.35 + s01), -0.4, 0.4) * live
+	var sway_yaw := sin(ph) * 0.07 * moving
+	var flinch := anim_flinch * sin(_time * 38.0) * 0.07
+	var root_pitch := anim_pitch + anim_crouch * 0.10 - anim_lunge * 0.10 + anim_pounce * 0.35 + flinch - s01 * 0.05 * moving
+	_rot("hips", root_pitch, sway_yaw, bank + sin(ph) * 0.045 * moving + flinch)
+	_rot("spine1", -anim_crouch * 0.08 + breath * 0.006 * idle, -sway_yaw * 0.55 - _turn_s * 0.02, -bank * 0.25)
+	_rot("spine2", -anim_crouch * 0.06 - anim_lunge * 0.12, -sway_yaw * 0.45 - _turn_s * 0.02, -bank * 0.25)
+
+	# Neck and head: stretch forward at speed, drop when stalking or feeding, follow the look target.
+	var stretch := s01 * 0.32 * moving + anim_crouch * 0.42 + anim_lunge * 0.5
+	var down := anim_head_down
+	var ly := _look_yaw_s * live
+	var lp := _look_pitch_s * live
+	var sag := anim_dead * 0.5
+	_rot("neck1", -stretch - down * 0.95 + lp * 0.3 - sag - root_pitch * 0.3, ly * 0.3, 0.0)
+	_rot("neck2", -stretch * 0.55 - down * 0.55 + lp * 0.3 - sag * 0.5, ly * 0.3, 0.0)
+	_rot("head", stretch * 1.45 + down * 0.35 + lp * 0.4 + anim_bite * 0.2 - root_pitch * 0.4 + sin(ph * 2.0) * 0.02 * moving, ly * 0.4, -bank * 0.4)
+	_rot("jaw", -(anim_bite * 0.8 + anim_dead * 0.25 + maxf(breath, 0.0) * 0.03 * s01), 0.0, 0.0)
+	if hide_head:
+		skeleton.set_bone_pose_scale(int(bone["neck1"]), Vector3(0.001, 0.001, 0.001))
+
+	# Tail: lags behind turns, snakes with the stride, hangs when dead.
+	for i in 5:
+		var k := float(i + 1)
+		var target := -_turn_s * 0.075 * (0.6 + 0.2 * k) * live
+		var rate := 9.0 / (1.0 + 0.6 * k)
+		_tail_yaw[i] = lerpf(_tail_yaw[i], target, 1.0 - exp(-rate * delta))
+		var yaw := _tail_yaw[i] + sin(ph - k * 0.55) * 0.055 * moving + sin(_time * 0.8 + k * 0.5) * 0.035 * idle
+		var pitch := -0.03 * s01 * moving + sin(ph * 2.0 - k * 0.6) * 0.02 * moving + anim_dead * 0.16 - anim_pounce * 0.06 + anim_crouch * 0.02 - root_pitch * 0.2
+		_rot("tail%d" % (i + 1), pitch, yaw, 0.0)
+
+	# Legs.
+	_leg("L", ph, swing, s01)
+	_leg("R", ph + PI, swing, s01)
+	if _quad:
+		_front_leg("L", ph + PI, swing)
+		_front_leg("R", ph, swing)
+	else:
+		_arm("L", ph + PI, s01 * moving, 1.0)
+		_arm("R", ph, s01 * moving, -1.0)
+
+
+func _leg(side_name: String, p: float, swing: float, s01: float) -> void:
+	var s := sin(p)
+	var c := cos(p)
+	var flex := maxf(c, 0.0)
+	var push := maxf(-s, 0.0) * (1.0 if c < 0.0 else 0.0)
+	var k := swing / maxf(float(spec["leg_swing"]), 0.001)
+	var reach := 0.75 + 0.25 * s01
+	var thigh := swing * s * reach + anim_crouch * 0.5 + anim_air * 0.3 + anim_pounce * 0.75 + anim_dead * 0.35
+	var shin := -(0.10 + 0.95 * flex) * k - anim_crouch * 0.8 - anim_air * 0.55 + anim_pounce * 0.45 - anim_dead * 0.3
+	var meta := (0.75 * flex - 0.45 * push) * k + anim_crouch * 0.42 + anim_air * 0.35 - anim_pounce * 0.2
+	if _quad:
+		shin *= 0.45
+		meta *= 0.4
+	var stance := smoothstep(-0.25, 0.25, -c)
+	var total := thigh + shin + meta
+	var foot := lerpf(-total * 0.45 - 0.25 * k, -total, stance) * (1.0 - anim_pounce) - anim_pounce * 0.7
+	_rot("thigh_" + side_name, thigh)
+	_rot("shin_" + side_name, shin)
+	_rot("meta_" + side_name, meta)
+	_rot("foot_" + side_name, foot)
+
+
+func _front_leg(side_name: String, p: float, swing: float) -> void:
+	var s := sin(p)
+	var flex := maxf(cos(p), 0.0)
+	var k := swing / maxf(float(spec["leg_swing"]), 0.001)
+	var upper := swing * s * 0.8 - anim_dead * 0.3
+	var fore := -(0.05 + 0.6 * flex) * k
+	_rot("arm_" + side_name, upper)
+	_rot("forearm_" + side_name, fore)
+	_rot("hand_" + side_name, -(upper + fore) * 0.8 + 0.3 * flex * k)
+
+
+func _arm(side_name: String, p: float, run: float, mirror: float) -> void:
+	var s := sin(p)
+	var claw := anim_claw
+	var pounce := anim_pounce
+	_rot("arm_" + side_name, s * 0.12 * run + claw * 1.0 + pounce * 0.9 - anim_crouch * 0.1, 0.0, mirror * (claw * 0.35 + pounce * 0.25))
+	_rot("forearm_" + side_name, -claw * 0.7 + pounce * 0.3 + anim_dead * 0.2, 0.0, 0.0)
+	_rot("hand_" + side_name, claw * 0.5 - pounce * 0.3, 0.0, 0.0)

@@ -1,0 +1,132 @@
+extends Node3D
+## Developer scene: builds the world and lines up every species so models, skins and
+## lighting can be inspected. Run it from the editor (open scenes/dev_gallery.tscn and
+## press F6) and fly with the mouse + WASD.
+##
+## Command line (used for automated screenshots):
+##   godot --path . res://scenes/dev_gallery.tscn -- --shots=/tmp/out --quality=1
+
+var terrain: Terrain
+var veg: Vegetation
+var atmosphere: Atmosphere
+var cam: Camera3D
+var bodies: Array[DinoBody] = []
+var _yaw := 0.0
+var _pitch := -0.15
+var _walk_speed := 6.0
+
+
+func _ready() -> void:
+	var args := _args()
+	if args.has("quality"):
+		Game.settings["quality"] = int(args["quality"])
+	var t0 := Time.get_ticks_msec()
+	terrain = Terrain.new()
+	add_child(terrain)
+	terrain.generate(1337)
+	print("terrain ms: ", Time.get_ticks_msec() - t0)
+	t0 = Time.get_ticks_msec()
+	atmosphere = Atmosphere.new()
+	add_child(atmosphere)
+	atmosphere.build(terrain)
+	veg = Vegetation.new()
+	add_child(veg)
+	veg.build(terrain, int(Game.settings["quality"]))
+	print("vegetation ms: ", Time.get_ticks_msec() - t0)
+
+	var origin := terrain.spawn_point
+	var ids := ["raptor", "raptor", "gallimimus", "triceratops", "tyrannosaur"]
+	var offsets := [Vector3(-1.5, 0, 0), Vector3(1.5, 0, -0.5), Vector3(6, 0, -2), Vector3(14, 0, -6), Vector3(26, 0, -12)]
+	for i in ids.size():
+		var body := DinoBody.new()
+		add_child(body)
+		var look := Game.profile.duplicate(true) if ids[i] == "raptor" else {}
+		if i == 1:
+			look["feathers"] = 3
+			look["pattern"] = 3
+			look["base_color"] = Color(0.2, 0.22, 0.3)
+		body.build(Species.by_id(ids[i]), look)
+		var p: Vector3 = origin + offsets[i]
+		body.position = terrain.snap(p)
+		body.rotation.y = 0.5 + i * 0.3
+		bodies.append(body)
+
+	cam = Camera3D.new()
+	cam.fov = 60.0
+	cam.far = 1500.0
+	add_child(cam)
+	cam.position = origin + Vector3(0.0, 1.6, 6.0)
+	cam.make_current()
+	veg.set_focus(cam.position)
+	if args.has("shots"):
+		_run_shots(String(args["shots"]), origin)
+
+
+func _args() -> Dictionary:
+	var out := {}
+	for a in OS.get_cmdline_user_args():
+		var s := String(a).trim_prefix("--")
+		var parts := s.split("=", true, 1)
+		out[parts[0]] = parts[1] if parts.size() > 1 else "1"
+	return out
+
+
+func _process(delta: float) -> void:
+	for i in bodies.size():
+		var b := bodies[i]
+		b.anim_speed = 0.0 if i == 0 else b.run_speed * 0.6
+		b.anim_bite = maxf(sin(Time.get_ticks_msec() * 0.003 + i), 0.0) if i == 0 else 0.0
+		b.animate(delta)
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var dir := Vector3.ZERO
+		if Input.is_key_pressed(KEY_W):
+			dir -= cam.basis.z
+		if Input.is_key_pressed(KEY_S):
+			dir += cam.basis.z
+		if Input.is_key_pressed(KEY_A):
+			dir -= cam.basis.x
+		if Input.is_key_pressed(KEY_D):
+			dir += cam.basis.x
+		var boost := 4.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+		cam.position += dir * _walk_speed * boost * delta
+	veg.set_focus(cam.position)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("pause"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_yaw -= event.relative.x * 0.003
+		_pitch = clampf(_pitch - event.relative.y * 0.003, -1.5, 1.5)
+		cam.rotation = Vector3(_pitch, _yaw, 0.0)
+
+
+func _run_shots(dir: String, origin: Vector3) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var views := [
+		["raptor_side", origin + Vector3(-1.5, 1.1, 0.0) + Vector3(3.2, 0.3, 1.6), origin + Vector3(-1.2, 1.0, 0.0)],
+		["raptor_head", origin + Vector3(-1.5, 1.5, 0.0) + Vector3(-1.4, 0.2, -1.6), origin + Vector3(-1.9, 1.45, -0.9)],
+		["raptor_feathered", origin + Vector3(1.5, 1.2, -0.5) + Vector3(2.6, 0.5, 2.4), origin + Vector3(1.5, 1.0, -0.5)],
+		["lineup", origin + Vector3(8.0, 4.0, 16.0), origin + Vector3(12.0, 1.5, -4.0)],
+		["tri", origin + Vector3(14, 2.0, -6) + Vector3(6.5, 0.5, 5.0), origin + Vector3(14, 1.6, -6)],
+		["rex", origin + Vector3(26, 3.0, -12) + Vector3(10.0, 0.0, 9.0), origin + Vector3(26, 3.2, -12)],
+		["vista", origin + Vector3(0.0, 14.0, 0.0), origin + Vector3(80.0, 2.0, -80.0)],
+		["ground", origin + Vector3(-6.0, 1.25, 4.0), origin + Vector3(-60.0, 3.0, -30.0)],
+	]
+	for i in 12:
+		await get_tree().process_frame
+	for v in views:
+		var p: Vector3 = v[1]
+		p.y = maxf(p.y, terrain.height_at(p.x, p.z) + 0.6)
+		cam.position = p
+		cam.look_at(v[2], Vector3.UP)
+		veg.set_focus(cam.position)
+		for i in 4:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(dir.path_join(String(v[0]) + ".png"))
+		print("shot ", v[0])
+	get_tree().quit()

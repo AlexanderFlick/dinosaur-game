@@ -1,0 +1,191 @@
+extends Node3D
+## Entry point. Builds the world, the player, the pack and the wildlife, and switches
+## between the menu (world paused) and the hunt.
+##
+## Command-line options, after a "--" separator:
+##   --seed=1337        world seed
+##   --quality=0..3     graphics preset for this run
+##   --autotest[=dir]   scripted smoke test (see scripts/dev/autotest.gd)
+
+const DEFAULT_SEED := 1337
+
+var world: Node3D
+var terrain: Terrain
+var atmosphere: Atmosphere
+var veg: Vegetation
+var fx: Fx
+var audio: AudioBank
+var player: RaptorPlayer
+var pack: PackManager
+var wildlife: Wildlife
+var hud: Hud
+var menu: GameMenu
+
+var _started := false
+var _in_menu := false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var args := user_args()
+	if args.has("quality"):
+		Game.settings["quality"] = clampi(int(args["quality"]), 0, 3)
+	var world_seed := int(args.get("seed", DEFAULT_SEED))
+
+	world = Node3D.new()
+	world.name = "World"
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+
+	terrain = Terrain.new()
+	terrain.name = "Terrain"
+	world.add_child(terrain)
+	terrain.generate(world_seed)
+	atmosphere = Atmosphere.new()
+	atmosphere.name = "Atmosphere"
+	world.add_child(atmosphere)
+	atmosphere.build(terrain)
+	veg = Vegetation.new()
+	veg.name = "Vegetation"
+	world.add_child(veg)
+	veg.build(terrain, int(Game.settings["quality"]))
+	fx = Fx.new()
+	fx.name = "Fx"
+	world.add_child(fx)
+	audio = AudioBank.new()
+	audio.name = "Audio"
+	add_child(audio)
+	audio.build()
+
+	Game.terrain = terrain
+	Game.veg = veg
+	Game.fx = fx
+	Game.audio = audio
+
+	player = RaptorPlayer.new()
+	player.name = "Player"
+	world.add_child(player)
+	player.setup(terrain)
+	player.place(terrain.spawn_point + Vector3.UP * 0.3, _open_view_yaw(terrain.spawn_point))
+	Game.player = player
+
+	pack = PackManager.new()
+	pack.name = "Pack"
+	world.add_child(pack)
+	pack.setup(terrain, veg, player)
+	Game.pack = pack
+	pack.spawn_all()
+
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	world.add_child(wildlife)
+	wildlife.setup(terrain, veg)
+	Game.wildlife = wildlife
+	wildlife.populate()
+
+	var ui := CanvasLayer.new()
+	ui.name = "UI"
+	add_child(ui)
+	hud = Hud.new()
+	hud.name = "Hud"
+	ui.add_child(hud)
+	hud.connect_player(player)
+	Game.hud = hud
+	menu = GameMenu.new()
+	menu.name = "Menu"
+	ui.add_child(menu)
+	menu.play_pressed.connect(_resume)
+	menu.quit_pressed.connect(_quit)
+	menu.visible = false
+	Game.settings_changed.connect(_on_settings_changed)
+
+	if args.has("autotest"):
+		var tester: Node = load("res://scripts/dev/autotest.gd").new()
+		tester.set("main", self)
+		tester.set("out_dir", String(args["autotest"]))
+		add_child(tester)
+		_resume()
+		return
+	# Let the world draw a couple of frames so the menu opens over a live scene.
+	for i in 3:
+		await get_tree().process_frame
+	_open_menu()
+
+
+static func user_args() -> Dictionary:
+	var out := {}
+	for a in OS.get_cmdline_user_args():
+		var s := String(a).trim_prefix("--")
+		var parts := s.split("=", true, 1)
+		out[parts[0]] = parts[1] if parts.size() > 1 else ""
+	return out
+
+
+## Face the direction with the longest clear run, so the first view is open country.
+func _open_view_yaw(from: Vector3) -> float:
+	var best_yaw := 0.0
+	var best_score := -INF
+	for i in 16:
+		var yaw := TAU * float(i) / 16.0
+		var dir := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var score := 0.0
+		for step in range(1, 9):
+			var p := from + dir * (float(step) * 12.0)
+			if terrain.height_at(p.x, p.z) > Terrain.WATER_LEVEL + 0.3:
+				score += 1.0 - terrain.forest_at(p.x, p.z) * 0.8
+		if score > best_score:
+			best_score = score
+			best_yaw = yaw
+	return best_yaw
+
+
+func _open_menu() -> void:
+	_in_menu = true
+	menu.set_playing(_started)
+	menu.sync()
+	menu.visible = true
+	hud.visible = false
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _resume() -> void:
+	_in_menu = false
+	_started = true
+	menu.visible = false
+	hud.visible = true
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Game.save_data()
+
+
+func _quit() -> void:
+	Game.save_data()
+	get_tree().quit()
+
+
+func _on_settings_changed() -> void:
+	atmosphere.apply_quality(int(Game.settings["quality"]))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") or event.is_action_pressed("customize"):
+		if _in_menu:
+			_resume()
+		else:
+			_open_menu()
+		get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	if _in_menu or player == null:
+		return
+	var rush := player.horizontal_speed() / maxf(Game.sprint_speed(), 1.0)
+	if not player.is_on_floor():
+		rush = maxf(rush, minf(absf(player.velocity.y) / 14.0, 1.0))
+	audio.set_wind(rush * rush, delta)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Game.save_data()
