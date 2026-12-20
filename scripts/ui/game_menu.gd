@@ -366,6 +366,9 @@ func _build_settings() -> Control:
 	var bob := _slider(0.0, 1.5, 0.05, func(v: float) -> void: _set_setting("camera_bob", v))
 	bob.set_meta("setting", "camera_bob")
 	_field(grid, "Head bob", bob)
+	var rush := _slider(0.0, 1.5, 0.05, func(v: float) -> void: _set_setting("speed_feel", v))
+	rush.set_meta("setting", "speed_feel")
+	_field(grid, "Sense of speed", rush)
 	if Game.SOUND_ENABLED:
 		var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
 		vol.set_meta("setting", "volume")

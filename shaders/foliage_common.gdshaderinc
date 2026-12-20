@@ -32,6 +32,8 @@ uniform sampler2D wind_tex : filter_linear, repeat_enable;
 uniform vec2 wind_dir = vec2(0.82, 0.57);
 // Set by the atmosphere: 1 is a normal breeze, higher is a storm.
 global uniform float wind_gust;
+// How hard the player is running: 0 at a trot, 1 at a full sprint (RaptorPlayer sets it).
+global uniform float rush;
 
 varying float v_rand;
 varying float v_height;
@@ -86,11 +88,13 @@ void vertex() {
 	vec2 wind = vec2(sin(TIME * 1.9 + wp.x * 0.43 + wp.z * 0.31), cos(TIME * 1.45 + wp.x * 0.27 - wp.z * 0.39));
 	wp.xz += wind * wind_strength * wind_gust * (0.35 + gust) * hfac * keep;
 	if (bend_radius > 0.0) {
+		// The plants part around the player. Running hard pushes a wider, flatter hollow.
+		float reach = bend_radius * (1.0 + 1.4 * rush);
 		vec2 away = origin.xz - focus_pos.xz;
 		float ad = length(away) + 0.0001;
-		float push = (1.0 - smoothstep(bend_radius * 0.3, bend_radius, ad)) * step(abs(origin.y - focus_pos.y), 1.5);
-		wp.xz += (away / ad) * push * hfac * 0.55 * keep;
-		wp.y -= push * hfac * 0.22 * keep;
+		float push = (1.0 - smoothstep(reach * 0.3, reach, ad)) * step(abs(origin.y - focus_pos.y), 1.5);
+		wp.xz += (away / ad) * push * hfac * 0.55 * (1.0 + 0.5 * rush) * keep;
+		wp.y -= push * hfac * 0.22 * (1.0 + 0.8 * rush) * keep;
 	}
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 	vec3 wn = normalize(basis * NORMAL);

@@ -94,6 +94,9 @@ static func default_settings() -> Dictionary:
 		"invert_y": false,
 		"volume": 0.8,
 		"camera_bob": 1.0,
+		# How strongly a sprint is dressed up (wider view, blurred edges, streaks,
+		# a lower eye). 0 switches all of it off.
+		"speed_feel": 1.0,
 		# -1 drifts through the moods; 0 and up holds one (see Atmosphere.MOODS).
 		"mood": -1,
 	}

@@ -99,6 +99,11 @@ tools/trees/                scripts that cut Poly Haven's trees down (Blender an
 
 - **Movement feel**: the constants at the top of `scripts/player/raptor_player.gd`
   (acceleration, turn rates, skid, air control, gravity).
+- **Sense of speed**: the `RUSH_*`, `SPRINT_PUNCH` and `STEP_JOLT` constants in the same
+  file (how far the view widens, how far the eye drops, the jolt of each footfall, the
+  tremble at top speed), `_build_speed_fx()` there for the streaks, and
+  `shaders/speed_blur.gdshader` for the smeared edges. Everything is multiplied by the
+  "Sense of speed" slider in Settings; 0 switches it all off.
 - **Stats and balance**: the functions at the bottom of `scripts/game.gd`
   (`sprint_speed()`, `leap_power()`, `bite_damage()`, `max_health()`).
 - **Dinosaurs**: `scripts/dino/species.gd`. Each species is one dictionary holding its

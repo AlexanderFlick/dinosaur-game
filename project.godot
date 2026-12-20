@@ -40,6 +40,10 @@ wind_gust={
 "type": "float",
 "value": 1.0
 }
+rush={
+"type": "float",
+"value": 0.0
+}
 
 [rendering]
 

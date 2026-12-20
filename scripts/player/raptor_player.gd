@@ -33,6 +33,17 @@ const AIR_STEER := 1.1
 const BITE_CD := 0.42
 const CLAW_CD := 0.3
 const SWIM_DEPTH := 0.95
+# The sense of speed. Each of these is multiplied by the "Sense of speed" setting.
+## Degrees the view widens at a full sprint, on top of the 13 it always did.
+const RUSH_FOV := 9.0
+## Extra degrees for a moment when breaking into a sprint.
+const SPRINT_PUNCH := 5.0
+## Metres the eye drops at a full sprint (the raptor runs with its head low).
+const RUSH_DROP := 0.24
+## How hard each footfall jolts the view at a full sprint.
+const STEP_JOLT := 0.2
+## The fine shake at top speed (the same units as the hit shake, where 1 is violent).
+const RUSH_TREMBLE := 0.05
 
 var terrain: Terrain
 var alive := true
@@ -84,6 +95,11 @@ var _dip := 0.0
 var _dip_v := 0.0
 var _lean := 0.0
 var _trauma := 0.0
+var _rush := 0.0
+var _fov_punch := 0.0
+var _streaks: Array[GPUParticles3D] = []
+var _streak_mat: ParticleProcessMaterial
+var _blur: ColorRect
 var _punch := 0.0
 var _thrust := 0.0
 var _body_yaw := 0.0
@@ -126,6 +142,7 @@ func setup(p_terrain: Terrain) -> void:
 	camera.far = 1600.0
 	camera.fov = float(Game.settings["fov"])
 	pivot.add_child(camera)
+	_build_speed_fx()
 	camera.make_current()
 	fp = FirstPersonBody.new()
 	camera.add_child(fp)
@@ -808,6 +825,8 @@ func _process(delta: float) -> void:
 		_stride += spd * delta / stride_len
 		if floori(_stride * 2.0) != floori(before * 2.0):
 			_footstep(s01)
+			# Each footfall knocks the view down a touch; the landing spring brings it back.
+			_dip_v -= STEP_JOLT * _rush * float(Game.settings.get("speed_feel", 1.0)) * float(Game.settings["camera_bob"])
 	var bob_target := lerpf(0.012, 0.042, minf(s01, 1.0)) * float(Game.settings["camera_bob"]) if (on_floor and spd > 0.4) else 0.0
 	_bob = lerpf(_bob, bob_target, 1.0 - exp(-10.0 * delta))
 	var bob_y := cos(_stride * TAU * 2.0) * _bob
@@ -828,18 +847,30 @@ func _process(delta: float) -> void:
 	var lean_target := clampf(_turn_rate * spd * 0.0032, -0.14, 0.14) - input_x * 0.018 * minf(s01 * 2.0, 1.0)
 	_lean = lerpf(_lean, lean_target, 1.0 - exp(-7.0 * delta))
 
+	# The sense of speed: 0 at a trot, 1 at a full sprint, times the player's setting.
+	var feel := float(Game.settings.get("speed_feel", 1.0))
+	var rush_target := smoothstep(Game.trot_speed(), sprint_top, spd) if alive else 0.0
+	# Breaking into a sprint kicks the view outwards for a moment.
+	if rush_target > 0.55 and _rush <= 0.55:
+		_fov_punch = SPRINT_PUNCH
+	_fov_punch = lerpf(_fov_punch, 0.0, 1.0 - exp(-3.5 * delta))
+	_rush = lerpf(_rush, rush_target, 1.0 - exp(-4.0 * delta))
+	var rush := _rush * feel
+	_update_speed_fx(rush, spd)
+
 	var base_fov := float(Game.settings["fov"])
-	var fov_target := base_fov + 13.0 * smoothstep(Game.trot_speed(), sprint_top * 1.15, spd) + (5.0 if pouncing else 0.0) - _crouch_s * 3.0
-	camera.fov = lerpf(camera.fov, fov_target, 1.0 - exp(-5.0 * delta))
+	var fov_target := base_fov + (13.0 + RUSH_FOV * feel) * smoothstep(Game.trot_speed(), sprint_top * 1.15, spd) + _fov_punch * feel + (5.0 if pouncing else 0.0) - _crouch_s * 3.0
+	camera.fov = lerpf(camera.fov, minf(fov_target, 130.0), 1.0 - exp(-5.0 * delta))
 
 	_trauma = maxf(_trauma - 1.5 * delta, 0.0)
-	var sh := _trauma * _trauma
+	# A fine tremble at top speed, under whatever is shaking the view already.
+	var sh := _trauma * _trauma + RUSH_TREMBLE * rush * smoothstep(0.8, 1.05, s01) * (1.0 if on_floor else 0.3)
 	var t := Time.get_ticks_msec() * 0.001
 	var shake := Vector3(_noise.get_noise_1d(t * 31.0), _noise.get_noise_1d(t * 37.0 + 50.0), _noise.get_noise_1d(t * 41.0 + 90.0)) * sh
 	_punch = lerpf(_punch, 0.0, 1.0 - exp(-14.0 * delta))
 	_thrust = lerpf(_thrust, 0.0, 1.0 - exp(-11.0 * delta))
 
-	var eye := (EYE - _crouch_s * 0.44) * _scale
+	var eye := (EYE - _crouch_s * 0.44 - RUSH_DROP * rush * (1.0 - _crouch_s)) * _scale
 	var death_drop := 0.0
 	var death_roll := 0.0
 	if not alive:
@@ -853,7 +884,7 @@ func _process(delta: float) -> void:
 	pivot.rotation = Vector3(look_pitch + _punch + shake.x * 0.07, shake.y * 0.06, _lean + shake.z * 0.09 + death_roll)
 	camera.position = Vector3(shake.y * 0.03, shake.x * 0.03, -_thrust * 0.13)
 
-	fp.tick(delta, s01, _crouch_s, _air_s, pouncing, coil)
+	fp.tick(delta, s01, _crouch_s, _air_s, pouncing, coil, _stride, rush)
 
 	# Shadow-casting body under the camera.
 	var want_yaw := look_yaw
@@ -874,6 +905,79 @@ func _process(delta: float) -> void:
 
 	if Game.veg != null:
 		Game.veg.set_focus(xf.origin)
+
+
+## What makes a sprint feel fast beyond the camera itself: flecks streaking past, and
+## the edges of the screen smearing outwards.
+func _build_speed_fx() -> void:
+	# The flecks live in the camera rig's own space and fly backwards at the player's
+	# speed, so each one is drawn out into a line along its path.
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.014, 0.42)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.86, 0.8, 0.62, 0.36)
+	mat.vertex_color_use_as_albedo = true
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_receive_shadows = true
+	quad.material = mat
+	_streak_mat = ParticleProcessMaterial.new()
+	_streak_mat.direction = Vector3(0.0, 0.0, 1.0)
+	_streak_mat.spread = 2.0
+	_streak_mat.gravity = Vector3.ZERO
+	_streak_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	_streak_mat.emission_box_extents = Vector3(2.4, 1.1, 5.0)
+	_streak_mat.scale_min = 0.6
+	_streak_mat.scale_max = 1.5
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.15, 0.7, 1.0])
+	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	_streak_mat.color_ramp = ramp
+	# One cloud on each side, starting ahead, so nothing flies straight at the eyes.
+	for side: float in [-1.0, 1.0]:
+		var p := GPUParticles3D.new()
+		p.amount = 46
+		p.lifetime = 0.8
+		p.local_coords = true
+		p.process_material = _streak_mat
+		p.draw_pass_1 = quad
+		p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = Vector3(side * 3.1, -0.1, -9.0)
+		p.visibility_aabb = AABB(Vector3(-6.0, -4.0, -8.0), Vector3(12.0, 8.0, 40.0))
+		p.emitting = false
+		rig.add_child(p)
+		_streaks.append(p)
+	# The smear at the edges of the screen, drawn under the HUD.
+	var layer := CanvasLayer.new()
+	layer.name = "SpeedBlur"
+	layer.layer = 0
+	add_child(layer)
+	_blur = ColorRect.new()
+	_blur.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var blur_mat := ShaderMaterial.new()
+	blur_mat.shader = load("res://shaders/speed_blur.gdshader")
+	_blur.material = blur_mat
+	_blur.visible = false
+	layer.add_child(_blur)
+
+
+func _update_speed_fx(rush: float, spd: float) -> void:
+	# The grass reads this to part more widely around a sprinting player.
+	RenderingServer.global_shader_parameter_set("rush", rush)
+	var on := rush > 0.04
+	_blur.visible = on
+	if on:
+		(_blur.material as ShaderMaterial).set_shader_parameter("amount", minf(rush, 1.5))
+	_streak_mat.initial_velocity_min = spd * 0.92
+	_streak_mat.initial_velocity_max = spd * 1.1
+	for p in _streaks:
+		p.emitting = on
+		p.amount_ratio = clampf(rush, 0.0, 1.0)
 
 
 func _footstep(s01: float) -> void:

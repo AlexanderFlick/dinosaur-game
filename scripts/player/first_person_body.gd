@@ -176,7 +176,9 @@ func jaw_open() -> float:
 	return _jaw
 
 
-func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, coil: float) -> void:
+## `stride` counts strides (one whole number per pair of steps) and `rush` is the sense
+## of speed, 0 at a trot to 1 at a full sprint; they move the snout and arms at a run.
+func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, coil: float, stride: float = 0.0, rush: float = 0.0) -> void:
 	if upper == null:
 		return
 	_time += delta
@@ -199,8 +201,10 @@ func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, c
 
 	# The head rides a little lower when stalking and tips up in the air.
 	var breath := sin(_time * 1.7) * 0.003
-	position = Vector3(0.0, breath - crouch * 0.01 + air * 0.012, 0.0)
-	rotation.x = air * 0.05 - crouch * 0.02
+	# At a sprint the snout reaches forward and down, and nods with every step.
+	var nod := sin(stride * TAU * 2.0) * 0.006 * rush
+	position = Vector3(0.0, breath - crouch * 0.01 + air * 0.012 - rush * 0.022 + nod, -rush * 0.05)
+	rotation.x = air * 0.05 - crouch * 0.02 - rush * 0.035
 
 	_reach = lerpf(_reach, 1.0 if pouncing else 0.0, 1.0 - exp(-14.0 * delta))
 	for holder in arms:
@@ -209,6 +213,12 @@ func tick(delta: float, s01: float, crouch: float, air: float, pouncing: bool, c
 		var rest_rot := Vector3(-0.5, 0.0, 0.0)
 		var pos := rest_pos
 		var rot := rest_rot
+		# Sprinting: the arms come up into the bottom corners of the view and pump in
+		# turn with the stride.
+		var pump := sin(stride * TAU + (0.0 if side > 0.0 else PI))
+		var run := minf(rush, 1.0) * 0.85 * (1.0 - air)
+		pos = pos.lerp(Vector3(side * 0.33, -0.47 + 0.03 * pump, -0.42 - 0.10 * pump), run)
+		rot = rot.lerp(Vector3(-0.15 + 0.3 * pump, 0.0, side * 0.15), run)
 		# Pounce: both arms thrown forward, claws spread.
 		var reach_pos := Vector3(side * 0.3, -0.33, -0.5)
 		var reach_rot := Vector3(0.45, -side * 0.2, side * 0.6)
