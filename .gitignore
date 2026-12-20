@@ -6,3 +6,5 @@ export_presets.cfg
 .DS_Store
 # Full-size source models used only for baking (see assets/trees/README.md)
 /dev_bake/
+# Bought dinosaur models (see README, "Dinosaur models"). Never commit these while the repo is public.
+/local_models/

@@ -203,3 +203,4 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	TreeModels.release()
+	DinoModels.release()

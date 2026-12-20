@@ -72,12 +72,15 @@ func _ready() -> void:
 		_run_moods(String(args["moods"]), origin, int(args.get("only", -1)))
 	elif args.has("perf"):
 		_run_perf(origin, String(args["perf"]))
+	elif args.has("dinos"):
+		_run_dinos(String(args["dinos"]), origin, int(args.get("mood", 0)), String(args.get("view", "")))
 	elif args.has("trees"):
 		_run_trees(String(args["trees"]), origin, int(args.get("mood", 0)), String(args.get("view", "")))
 
 
 func _exit_tree() -> void:
 	TreeModels.release()
+	DinoModels.release()
 
 
 func _args() -> Dictionary:
@@ -274,6 +277,109 @@ func _run_trees(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%s.png" % [String(v[0]), level]))
 			print("shot ", level, " ", v[0])
+	get_tree().quit()
+
+
+## --dinos=<dir> photographs every animal that has a bought model (see DinoModels) in
+## each of the states the game can put it in, and once beside the generated animal it
+## replaces, for size. --mood=<n> picks the light and --view=<pose> takes one pose.
+## --view=attacks instead shows each attack clip at the moment its blow lands.
+func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	for b in bodies:
+		b.visible = false
+	atmosphere.set_mood(mood, 0.0)
+	for i in 12:
+		await get_tree().process_frame
+	# pose -> [seconds simulated before the picture, fields to set, thing to tell the body]
+	var poses := {
+		"idle": [1.0, {}, ""],
+		"walk": [1.1, {"anim_speed": -1.0}, ""],
+		"run": [0.9, {"anim_speed": -2.0}, ""],
+		"turn": [0.9, {"anim_speed": -2.0, "anim_turn": 3.0}, ""],
+		"air": [0.6, {"anim_air": 1.0}, ""],
+		"crouch": [1.2, {"anim_speed": -1.0, "anim_crouch": 1.0}, ""],
+		"eat": [1.5, {"anim_head_down": 1.0}, ""],
+		"look": [1.0, {"look_yaw": 1.0, "look_pitch": 0.3}, ""],
+		"jaw": [0.6, {"anim_bite": 1.0}, ""],
+		"attack": [0.45, {}, "attack"],
+		"roar": [1.3, {}, "roar"],
+		"hit": [0.3, {}, "hit"],
+		"dead": [2.6, {"anim_dead": 1.0}, ""],
+	}
+	var spot := terrain.snap(origin + Vector3(8.0, 0.0, -6.0))
+	for id: String in ["raptor", "tyrannosaur"]:
+		if not DinoModels.available(id):
+			print("no model for ", id)
+			continue
+		var spec := Species.by_id(id)
+		var reach := float(spec["height"]) * 2.2
+		var wanted := poses
+		if only_view == "attacks":
+			wanted = {}
+			var clips: Dictionary = DinoModels.load_model(id)["meta"]["clips"]
+			for clip: String in clips.keys():
+				if clips[clip].has("strike"):
+					wanted[clip] = [float(clips[clip]["strike"]), {}, "clip"]
+		for pose: String in wanted.keys():
+			if only_view != "" and only_view != "attacks" and only_view != pose:
+				continue
+			var body := DinoBody.new()
+			add_child(body)
+			body.build(spec, {})
+			body.position = spot
+			body.rotation.y = -PI * 0.5
+			var setup: Array = wanted[pose]
+			var fields: Dictionary = setup[1]
+			for key: String in fields.keys():
+				var v := float(fields[key])
+				# -1 and -2 stand for the species' own walking and running speeds.
+				if key == "anim_speed":
+					v = float(spec["walk"]) if v == -1.0 else float(spec["run"])
+				body.set(key, v)
+			if String(setup[2]) == "clip":
+				body._start_shot(pose, 1.0, 0.0, 0.0)
+			elif String(setup[2]) != "":
+				body.act(String(setup[2]))
+			var t := 0.0
+			while t < float(setup[0]):
+				body.animate(1.0 / 30.0)
+				t += 1.0 / 30.0
+			cam.position = spot + Vector3(reach * 0.75, float(spec["height"]) * 0.75, reach * 1.25)
+			cam.look_at(spot + Vector3(reach * 0.12, float(spec["height"]) * 0.5, 0.0), Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%s.png" % [id, pose]))
+			print("shot ", id, " ", pose)
+			body.queue_free()
+		if only_view != "" and only_view != "size":
+			continue
+		# (Model in front, generated animal behind it.)
+		# The model beside the generated animal it stands in for.
+		var pair: Array[DinoBody] = []
+		for generated: bool in [false, true]:
+			DinoModels.enabled = not generated
+			var body := DinoBody.new()
+			add_child(body)
+			body.build(spec, {})
+			body.position = terrain.snap(spot + Vector3(-reach * 1.5 if generated else 0.0, 0.0, 0.0))
+			body.rotation.y = -PI * 0.5
+			for i in 20:
+				body.animate(1.0 / 30.0)
+			pair.append(body)
+		DinoModels.enabled = true
+		cam.position = spot + Vector3(-reach * 0.75, float(spec["height"]) * 0.6, reach * 2.3)
+		cam.look_at(spot + Vector3(-reach * 0.75, float(spec["height"]) * 0.5, 0.0), Vector3.UP)
+		veg.set_focus(cam.position)
+		for i in 4:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s_size.png" % id))
+		print("shot ", id, " size")
+		for body in pair:
+			body.queue_free()
 	get_tree().quit()
 
 

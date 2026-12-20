@@ -388,6 +388,7 @@ func _count_behind(reach: float) -> int:
 
 func _roar() -> void:
 	_bite_anim = 1.6
+	body.act("roar")
 	if Game.audio != null:
 		Game.audio.play("rex_roar", global_position, 6.0, randf_range(0.92, 1.04))
 	var player := Game.player
@@ -407,6 +408,7 @@ func _start_windup(attack: String, seconds: float) -> void:
 	_attack = attack
 	_windup = seconds
 	_enter(State.WINDUP)
+	body.act("attack", seconds)
 	if attack == "bite" and Game.audio != null:
 		Game.audio.play("rex_growl", global_position, 2.0, randf_range(0.9, 1.1))
 

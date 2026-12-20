@@ -14,7 +14,8 @@ project layout and where to tune things. Read it first.
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks.
 - Real models instead of generated ones. Poly Haven's firs, pines, young trees and
-  saplings are in (see below); he liked those trees. Dinosaur models later.
+  saplings are in (see below); he liked those trees. He bought a dinosaur pack: the
+  raptor and T. rex from it are in (see "Dinosaur models").
 - Pack behaviour is something he wants to work on but has not specified. Ask what he
   wants before changing it.
 
@@ -29,31 +30,46 @@ project layout and where to tune things. Read it first.
   shell run `git -c safe.directory=* pull --ff-only origin main` and check that
   `git status` is clean. If his computer cannot be reached, tell him to run
   `git pull origin main`.
-- Keep the project working on Godot 4.4 and newer. It has been tested on 4.6.3 and 4.7.2.
+- Test on Godot 4.7.2, the version he runs. Testing on older versions was dropped to
+  save time (agreed 20 Dec 2026; it last passed on 4.6.3 at commit `fc9e02f`).
 - The GitHub repo is public. Only commit assets that are CC0 or made here. Never commit
   bought models or textures while it is public.
-- He is not a Godot expert. Explain results in plain words and send screenshots.
+- He is not a Godot expert. Explain results in plain words.
+- **He is the visual check** (his words: "let me be the visual check from here on
+  out"). He plays on a real graphics card and says what looks off. So: run the smoke
+  test, push, pull for him, and tell him what to look at. Do not send screenshots
+  unless he asks, and do not run the render suites below as a matter of course.
+- Work in small drops he can play, and update the docs once per feature, not per push.
 
 ## Checking your work
 
-Nothing counts as working until it has been run. In order:
+Before every push, in order:
 
 1. `godot --headless --path . --import` (a fresh clone will not run without this).
 2. Smoke test: `godot --headless --path . --fixed-fps 60 -- --autotest`. It must print
    `AUTOTEST DONE` with no `SCRIPT ERROR`. The health, `latched` and pack numbers vary
    from run to run because the animals' AI is not seeded; that is not a regression.
-3. Look at it. With no graphics card, use software Vulkan (Mesa lavapipe) under Xvfb,
-   about 1.4 s a frame on two cores:
-   `xvfb-run -a -s '-screen 0 1280x720x24' godot --path . --rendering-driver vulkan --resolution 960x540 res://scenes/dev_gallery.tscn -- --moods=/tmp/moods --quality=2`
-   - `--moods=<dir>` saves every mood from five viewpoints (`--only=<n>` for one mood).
-   - `--perf` prints triangles and draw calls from eight fixed viewpoints
-     (`--perf=<dir>` also saves the views). Use it before and after any change that
-     could affect cost.
-   - `--trees=<dir> --mood=4` lines up every scanned tree at each level in neutral
-     light, with close-ups (`--view=<name>` for one view).
-   - A real first-person playthrough with screenshots:
-     `godot --path . --rendering-driver vulkan --resolution 960x540 --fixed-fps 6 -- --autotest=/tmp/shots --quality=2`
-4. Read the screenshots yourself before saying a visual change works.
+   After touching the dinosaurs, run it twice: with `local_models/` in place and with
+   it moved away (that second run is what the public repo gives everyone else).
+
+That is all, by default: Alex does the looking (see Working rules). The tools below are
+for when a change cannot be made at all without seeing it (fitting a new model, baking
+a texture). Take one or two targeted pictures, not the full sheets. With no graphics
+card, pictures come from software Vulkan (Mesa lavapipe) under Xvfb at about 1.4 s a
+frame, which is why the full sheets cost 3 to 8 minutes each:
+`xvfb-run -a -s '-screen 0 1280x720x24' godot --path . --rendering-driver vulkan --resolution 960x540 res://scenes/dev_gallery.tscn -- <option> --quality=2`
+
+- `--dinos=<dir>` photographs each bought dinosaur model in every state
+  (`--view=<pose>` for one, `--view=attacks` for every attack clip, `--view=size` for
+  the model beside the generated animal). `--mood=0` is the best light for it.
+- `--trees=<dir> --mood=4` lines up every scanned tree at each level in neutral light,
+  with close-ups (`--view=<name>` for one view).
+- `--perf` prints triangles and draw calls from eight fixed viewpoints
+  (`--perf=<dir>` also saves the views). This one is cheap and worth running before and
+  after any change that could affect cost.
+- `--moods=<dir>` saves every mood from five viewpoints (`--only=<n>` for one mood).
+- A real first-person playthrough with screenshots:
+  `godot --path . --rendering-driver vulkan --resolution 960x540 --fixed-fps 6 -- --autotest=/tmp/shots --quality=2`
 
 The smoke test writes its save to `user://autotest_profile.json`, never the real one.
 
@@ -131,11 +147,47 @@ that cost time the first time:
 - Blender runs headless: `apt install blender python3-numpy`, then
   `blender -b --disable-autoexec file.blend --python script.py -- args`.
 
+## Dinosaur models
+
+Alex bought Rifat3D's "Pack of theropods" (CGTrader): Tyrannosaurus, Velociraptor,
+Carnotaurus, Giganotosaurus, Allosaurus, each with four detail levels, 2K textures and
+105 animations. **It is paid: nothing from it may be committed while the repo is
+public.** The converted files live in `local_models/` (git-ignored) in the workspace and
+in `C:\code\dinosaur-game\local_models\` on his PC; README "Dinosaur models" has the
+recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
+
+- The pack is `pack-of-theropods.zip` (460 MB) in his Downloads folder, holding one
+  inner zip. That is over the 400 MB staging limit: in the device shell, copy the
+  inner zip to `$HOME/work`, zip up just the `<Dino>/Unreal/` files needed (about
+  33 MB per animal without the `.blend1` backups and the `.psd`) into a temporary
+  folder inside the game folder with a `.gdignore` in it, stage that, then delete it.
+- Send converted models back with `device_commit_files` from `/mnt/user-data/outputs/`,
+  `.import` files included. Pull the code first so that `.gitignore` covers the folder.
+- Each animal's `Unreal/Anim.blend` has the skeleton, the full mesh and every action.
+  The lighter levels are separate `.fbx` files in centimetres, each with its own copy
+  of the skeleton; `export_dino.py` re-attaches them to the main one.
+- The Unreal folder's normal maps have green the other way up from Godot's (checked
+  against the pack's Unity and Sketchfab copies); `prep_dino_textures.py` flips it.
+- The models are real size (the raptor is 1.4 m long), far smaller than the game's
+  film-sized raptor, so they are scaled by hip height: about 2.5 times for the raptor,
+  0.68 for the T. rex. The clips' own travelling speeds (from the pack's root-motion
+  twins, in `<id>.json`) scale with them: the raptor's run clip covers 5 m/s at game
+  size, so at the game's 16 m/s it plays three times as fast. That is the same leg
+  cadence the generated raptor had.
+- `attack_5` twists to the side; the others bite forwards. Eating is two clips: head
+  down for a mouthful (`eat_start`), head up to swallow (`eat`).
+- Not done yet: the other three theropods (could be new enemies); a first-person
+  snout and claws from the model (they are still generated, so they do not match the
+  pack's skin); pattern and plumage on a model (ignored); the exported but unused clips
+  (`swim`, `sit`, `lie`, `run_left`, `run_right`, with roaring-on-the-move still in the
+  pack). The triceratops and gallimimus have no model: the pack is theropods only.
+- Nobody has watched the models move. Everything was judged from stills: gait speeds,
+  the blend between clips, the timing of attacks, the crouch and feet on slopes are the
+  things to ask Alex about.
+
 ## Later
 
-- Dinosaur models. `DinoBody` is the only class that knows what a dinosaur looks like;
-  gameplay drives it through `anim_*` values, so it can be replaced by an imported scene
-  with an `AnimationTree`. Alex has to obtain the files. Candidates discussed: the free
-  "PBR Velociraptor (Animated)" by Ferocious Industries on Fab as a first test, and
-  Rifat3D's "Pack of theropods" on Fab for a realistic raptor and Tyrannosaurus.
+- A small log the game writes each time it is played (frame rate, graphics card,
+  settings), so that performance on his machine is known without asking. Proposed to
+  him and agreed in principle; not built.
 - Pack behaviour, once Alex says what he wants.

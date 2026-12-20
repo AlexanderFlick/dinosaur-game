@@ -184,6 +184,7 @@ func take_damage(amount: float, attacker: Node3D, kind: String = "bite") -> floa
 	if kind != "bleed":
 		_flash = 1.0
 		body.anim_flinch = 1.0
+		body.act("hit")
 	body.set_damage(1.0 - health / max_health)
 	_on_hurt(amount, attacker, kind)
 	if health <= 0.0:
@@ -328,8 +329,8 @@ func _process(delta: float) -> void:
 		target_pitch = clampf(atan2(dh, reach * 2.0), -0.5, 0.5)
 	_pitch_s = lerpf(_pitch_s, target_pitch, 1.0 - exp(-8.0 * step))
 	body.anim_pitch = _pitch_s
-	if not alive:
-		# Topple onto one side.
+	if not alive and not body.uses_model():
+		# Topple onto one side. (A bought model has its own fall.)
 		var t := clampf(_dead_time * 1.8, 0.0, 1.0)
 		t = t * t * (3.0 - 2.0 * t)
 		body.rotation.z = _fall_side * t * 1.45

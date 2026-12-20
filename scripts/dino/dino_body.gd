@@ -4,6 +4,11 @@ extends Node3D
 ## plus procedural animation (gait, tail, neck, jaw). No gameplay lives here; owners
 ## drive it through the anim_* fields and call animate() once per frame.
 ##
+## When DinoModels has a bought model for the species, the body wears that instead:
+## the model's own animations are chosen from the same anim_* fields, and act() adds
+## the things only a model has a clip for (an attack, a roar, a flinch). That half of
+## the file starts at "bought models", near the end.
+##
 ## Every bone has an identity rest orientation, so pose rotations are plain rotations
 ## about the model axes: +X pitches forward-pointing parts up and swings hanging limbs
 ## forward, +Y yaws left, +Z rolls to the left.
@@ -51,6 +56,24 @@ var _head_axis := Vector3.FORWARD
 var _head_up := Vector3.UP
 var _head_len := 0.5
 
+# A bought model, when the species has one (see DinoModels). Empty for a generated body.
+var model: Dictionary = {}
+var _model_root: Node3D
+var _model_scale := 1.0
+var _player: AnimationPlayer
+var _levels: Array[MeshInstance3D] = []
+var _mb: Dictionary = {}
+var _clip := ""
+var _shot := ""
+var _shot_left := 0.0
+var _shot_rate := 1.0
+var _hit_wait := 0.0
+var _was_dead := false
+var _last_y := 0.0
+var _vy := 0.0
+var _idle_clip := "idle"
+var _idle_left := 0.0
+
 
 func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) -> void:
 	spec = p_spec
@@ -63,6 +86,11 @@ func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) ->
 	bone.clear()
 	bone_global.clear()
 	bone_local.clear()
+	model = {}
+	if DinoModels.available(String(spec["id"])):
+		_build_model(shadow_only)
+		apply_look(p_look)
+		return
 	skeleton = Skeleton3D.new()
 	skeleton.name = "Skeleton"
 	add_child(skeleton)
@@ -91,6 +119,9 @@ func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) ->
 ## Colours and pattern can change without rebuilding; feathers and species cannot.
 func apply_look(p_look: Dictionary) -> void:
 	look = p_look
+	if uses_model():
+		_apply_model_look()
+		return
 	skin_mat.set_shader_parameter("base_color", look.get("base_color", spec["base_color"]))
 	skin_mat.set_shader_parameter("belly_color", look.get("belly_color", spec["belly_color"]))
 	skin_mat.set_shader_parameter("pattern_color", look.get("pattern_color", spec["pattern_color"]))
@@ -108,10 +139,16 @@ func apply_look(p_look: Dictionary) -> void:
 
 
 func set_damage(frac: float) -> void:
+	if uses_model():
+		_set_model_value("damage", clampf(frac, 0.0, 1.0))
+		return
 	skin_mat.set_shader_parameter("damage", clampf(frac, 0.0, 1.0))
 
 
 func set_flash(v: float) -> void:
+	if uses_model():
+		_set_model_value("flash", v)
+		return
 	skin_mat.set_shader_parameter("flash", v)
 
 
@@ -121,6 +158,8 @@ func bone_transform(bone_name: String) -> Transform3D:
 
 ## World position of the snout tip, for bite effects.
 func mouth_position() -> Vector3:
+	if uses_model():
+		return bone_transform("jaw").origin
 	var xf := bone_transform("head")
 	var local: Vector3 = (_head_base + _head_axis * _head_len * 0.8) - (bone_global["head"] as Vector3)
 	return xf * local
@@ -504,6 +543,9 @@ func _rot(bone_name: String, x: float, y: float = 0.0, z: float = 0.0) -> void:
 func animate(delta: float) -> void:
 	if skeleton == null:
 		return
+	if uses_model():
+		_animate_model(delta)
+		return
 	_time += delta
 	var live := 1.0 - anim_dead
 	var sfrac := clampf(absf(anim_speed) / run_speed, 0.0, 1.25)
@@ -607,3 +649,297 @@ func _arm(side_name: String, p: float, run: float, mirror: float) -> void:
 	_rot("arm_" + side_name, s * 0.12 * run + claw * 1.0 + pounce * 0.9 - anim_crouch * 0.1, 0.0, mirror * (claw * 0.35 + pounce * 0.25))
 	_rot("forearm_" + side_name, -claw * 0.7 + pounce * 0.3 + anim_dead * 0.2, 0.0, 0.0)
 	_rot("hand_" + side_name, claw * 0.5 - pounce * 0.3, 0.0, 0.0)
+
+
+# --------------------------------------------------------------------------- bought models
+
+func uses_model() -> bool:
+	return not model.is_empty()
+
+
+## Tells the body that something happened which a bought model has a clip for.
+## `kind` is "attack", "roar" or "hit"; for an attack, `lead` is how many seconds from
+## now the blow lands (0 for right away). Generated bodies ignore this: their poses
+## come from the anim_* fields alone.
+func act(kind: String, lead: float = 0.0) -> void:
+	if not uses_model() or _was_dead:
+		return
+	var clips: Dictionary = model["meta"]["clips"]
+	match kind:
+		"attack":
+			# At a run there are attacks made in stride; otherwise one from a standstill.
+			var running := absf(anim_speed) > _band(clips, "trot", "run")
+			var options: Array = ["run_attack_1", "run_attack_2"] if running else ["attack_1", "attack_2", "attack_3", "attack_4", "attack_6"]
+			var pick: String = options[randi() % options.size()]
+			if not clips.has(pick):
+				return
+			var strike := float(clips[pick].get("strike", 0.4))
+			if lead > 0.05:
+				# Wound up in advance: time the clip so its blow lands when the game's does.
+				_start_shot(pick, clampf(strike / lead, 0.6, 2.4), 0.0, 0.12)
+			else:
+				# No warning: join the clip just before the blow.
+				_start_shot(pick, 1.25, maxf(strike - 0.12, 0.0), 0.08)
+		"roar":
+			if not _shot.contains("attack"):
+				_start_shot("roar" if randf() < 0.6 else "roar_2", 1.0, 0.0, 0.25)
+		"hit":
+			# Not on every bite, and never over an attack: an animal mobbed by the pack
+			# would otherwise do nothing but flinch.
+			if _hit_wait <= 0.0 and _shot == "":
+				_start_shot(["hit_front", "hit_back", "hit_side"][randi() % 3], 1.5, 0.0, 0.08)
+				_hit_wait = randf_range(2.0, 3.5)
+
+
+func _build_model(shadow_only: bool) -> void:
+	model = DinoModels.load_model(String(spec["id"]))
+	var meta: Dictionary = model["meta"]
+	_model_root = (model["scene"] as PackedScene).instantiate()
+	_model_root.name = "Model"
+	add_child(_model_root)
+	# The model faces +Z at its own size; the game's animals face -Z, with their hips
+	# where the species says.
+	_model_scale = float((spec["leg"]["hip"] as Array)[1]) / float(meta["hip_height"]) * float(model["fit"])
+	_model_root.rotation.y = PI
+	_model_root.scale = Vector3.ONE * _model_scale
+	skeleton = _model_root.find_children("*", "Skeleton3D", true, false)[0]
+	_player = _model_root.find_children("*", "AnimationPlayer", true, false)[0]
+	# The owner decides when (and how often) the animal animates, by calling animate().
+	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	for clip: String in _player.get_animation_list():
+		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR if DinoModels.LOOPS.has(clip) else Animation.LOOP_NONE
+
+	_levels.clear()
+	var found := _model_root.find_children("Level*", "MeshInstance3D", true, false)
+	found.sort_custom(func(a: Node, b: Node) -> bool: return String(a.name) < String(b.name))
+	var tall := float(spec["height"])
+	var near := tall * 11.0
+	var far := tall * 28.0
+	for i in found.size():
+		var mi: MeshInstance3D = found[i]
+		mi.material_override = model["material"]
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		mi.extra_cull_margin = 2.0
+		_levels.append(mi)
+		if shadow_only:
+			# The player's own shadow: the lightest level, never seen itself.
+			mi.visible = i == found.size() - 1
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			continue
+		# Full detail close up, lighter with distance. The margins stop a level
+		# flickering when the camera sits on a boundary.
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if i > 0:
+			mi.visibility_range_begin = near if i == 1 else far
+			mi.visibility_range_begin_margin = tall * (1.0 if i == 1 else 2.0)
+		if i < found.size() - 1:
+			mi.visibility_range_end = near if i == 0 else far
+			mi.visibility_range_end_margin = tall * (1.0 if i == 0 else 2.0)
+	if not shadow_only and not found.is_empty():
+		# The lightest level casts the shadow for all of them.
+		var caster: MeshInstance3D = (found[found.size() - 1] as MeshInstance3D).duplicate()
+		caster.name = "Shadow"
+		caster.visibility_range_begin = 0.0
+		caster.visibility_range_begin_margin = 0.0
+		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		found[0].get_parent().add_child(caster)
+		_levels.append(caster)
+	mesh_instance = _levels[0] if not _levels.is_empty() else null
+
+	# The model's bones, under the names this file uses for the generated skeleton.
+	_mb = {
+		"base": skeleton.find_bone("Base"), "neck1": skeleton.find_bone("Neck_1"), "neck2": skeleton.find_bone("Neck_2"),
+		"head": skeleton.find_bone("Head"), "jaw": skeleton.find_bone("Mouth"),
+	}
+	for side: String in ["L", "R"]:
+		_mb["thigh_" + side] = skeleton.find_bone("Leg_1." + side)
+		_mb["shin_" + side] = skeleton.find_bone("Leg_2." + side)
+		_mb["meta_" + side] = skeleton.find_bone("Leg_3." + side)
+		_mb["foot_" + side] = skeleton.find_bone("Leg_Base." + side)
+	bone = {"hips": _mb["base"], "head": _mb["head"], "jaw": _mb["jaw"], "neck1": _mb["neck1"], "neck2": _mb["neck2"]}
+
+	_clip = ""
+	_shot = ""
+	_was_dead = false
+	_idle_left = randf_range(4.0, 12.0)
+	_player.play("idle")
+	_player.seek(randf() * 3.0, true)
+	_clip = "idle"
+
+
+func _apply_model_look() -> void:
+	# The model has its own skin. The customiser's hide colour shifts it: the species'
+	# usual colour leaves the texture as it is, and other choices tint it from there.
+	var usual: Color = spec["base_color"]
+	var want: Color = look.get("base_color", usual)
+	var tint := Color(
+		clampf(want.r / maxf(usual.r, 0.02), 0.3, 2.4),
+		clampf(want.g / maxf(usual.g, 0.02), 0.3, 2.4),
+		clampf(want.b / maxf(usual.b, 0.02), 0.3, 2.4))
+	_set_model_value("tint", tint)
+	_set_model_value("eye_color", look.get("eye_color", spec["eye_color"]))
+	var s := float(look.get("size", 1.0))
+	scale = Vector3(s, s, s)
+
+
+func _set_model_value(key: String, value: Variant) -> void:
+	for mi in _levels:
+		mi.set_instance_shader_parameter(key, value)
+
+
+## The speed at which the animal changes from one gait's clip to the next.
+func _band(clips: Dictionary, slow: String, fast: String) -> float:
+	var k := _model_scale * scale.x
+	return sqrt(float(clips[slow]["speed"]) * float(clips[fast]["speed"])) * k
+
+
+func _start_shot(clip: String, rate: float, from: float, blend: float) -> void:
+	if not _player.has_animation(clip):
+		return
+	_player.play(clip, blend)
+	if from > 0.0:
+		_player.seek(from, false)
+	_shot = clip
+	_shot_rate = rate
+	_shot_left = (_player.get_animation(clip).length - from) / rate
+	_clip = ""
+
+
+func _animate_model(delta: float) -> void:
+	_time += delta
+	var clips: Dictionary = model["meta"]["clips"]
+	var speed := absf(anim_speed)
+	var y := global_position.y
+	if delta > 0.0:
+		_vy = lerpf(_vy, (y - _last_y) / delta, 0.5)
+	_last_y = y
+	_hit_wait = maxf(_hit_wait - delta, 0.0)
+
+	if anim_dead > 0.0:
+		# One of the falls, played once; the player then holds its last frame.
+		if not _was_dead:
+			_was_dead = true
+			_start_shot(["die_front", "die_back", "die_side"][randi() % 3], 1.0, 0.0, 0.15)
+		_player.speed_scale = 1.0
+		_player.advance(delta)
+		_pose_model(delta, false)
+		return
+	if _was_dead:
+		_was_dead = false
+		_shot = ""
+		_clip = ""
+
+	var rate := 1.0
+	if _shot != "":
+		_shot_left -= delta
+		rate = _shot_rate
+		# A roar or a flinch gives way once the animal is on the move; an attack plays out.
+		if not _shot.contains("attack") and speed > _band(clips, "walk", "trot"):
+			_shot_left = minf(_shot_left, 0.0)
+		if _shot_left <= 0.15:
+			_shot = ""
+	if _shot == "":
+		var want := "idle"
+		rate = 1.0
+		if anim_air > 0.5 or anim_pounce > 0.5:
+			want = "air_up" if _vy > 2.0 else ("air_down" if _vy < -2.5 else "air_flat")
+		elif speed < 0.3:
+			if anim_head_down > 0.6:
+				# Feeding: down for a mouthful, then up to swallow, over and over.
+				_idle_left -= delta
+				if _idle_left <= 0.0 or (_clip != "eat" and _clip != "eat_start"):
+					var bend := _clip != "eat_start"
+					_idle_clip = "eat_start" if bend else "eat"
+					_idle_left = float(clips[_idle_clip]["length"]) * (1.0 if bend else randf_range(0.6, 1.0))
+				want = _idle_clip if _idle_clip.begins_with("eat") else "eat_start"
+			else:
+				# Mostly the plain idle, with one of the others now and then.
+				_idle_left -= delta
+				if _idle_clip.begins_with("eat"):
+					_idle_clip = "idle"
+					_idle_left = randf_range(6.0, 14.0)
+				if _idle_left <= 0.0:
+					_idle_clip = "idle" if _idle_clip != "idle" else ("idle_2" if randf() < 0.5 else "idle_3")
+					_idle_left = randf_range(6.0, 14.0) if _idle_clip == "idle" else float(clips[_idle_clip]["length"])
+				want = _idle_clip
+		else:
+			# The gait whose own pace is nearest, played faster or slower so that the
+			# feet keep up with the ground. A little slack stops it hunting between two.
+			var k := _model_scale * scale.x
+			var low := _band(clips, "walk", "trot")
+			var high := _band(clips, "trot", "run")
+			if _clip == "walk":
+				low *= 1.08
+			elif _clip == "trot":
+				low *= 0.93
+				high *= 1.08
+			elif _clip == "run":
+				high *= 0.93
+			want = "walk" if speed < low else ("trot" if speed < high else "run")
+			rate = clampf(speed / (float(clips[want]["speed"]) * k), 0.45, 3.4)
+		if not _player.has_animation(want):
+			want = "idle"
+		if want != _clip:
+			var travelling := ["walk", "trot", "run"]
+			var keep_step := travelling.has(want) and travelling.has(_clip)
+			_player.play(want, 0.22)
+			if keep_step:
+				# Change gait in step: carry on from the same point in the stride.
+				_player.seek(phase * float(clips[want]["length"]), false)
+			_clip = want
+		if _clip == "walk" or _clip == "trot" or _clip == "run":
+			phase = fposmod(_player.current_animation_position / float(clips[_clip]["length"]), 1.0)
+	_player.speed_scale = rate
+	_player.advance(delta)
+	_pose_model(delta, true)
+
+
+## Turns one bone about the model's own axes (through the bone's joint), on top of
+## whatever the clip put there.
+func _turn_bone(idx: int, pitch_up: float, yaw_left: float = 0.0, roll_left: float = 0.0) -> void:
+	if idx < 0:
+		return
+	var g := skeleton.get_bone_global_pose(idx)
+	g.basis = Basis(Vector3.UP, yaw_left) * Basis(Vector3.RIGHT, -pitch_up) * Basis(Vector3.BACK, -roll_left) * g.basis
+	skeleton.set_bone_global_pose(idx, g)
+
+
+## What the clips do not know: the slope underfoot, the lean into a turn, where the
+## animal is looking, a stalking crouch, and a jaw the owner is holding open.
+func _pose_model(delta: float, alive: bool) -> void:
+	var live := 1.0 if alive else 0.0
+	var s01 := clampf(absf(anim_speed) / run_speed, 0.0, 1.0)
+	_turn_s = lerpf(_turn_s, anim_turn, 1.0 - exp(-7.0 * delta))
+	_look_yaw_s = lerpf(_look_yaw_s, clampf(look_yaw, -1.3, 1.3), 1.0 - exp(-6.0 * delta))
+	_look_pitch_s = lerpf(_look_pitch_s, clampf(look_pitch, -0.7, 0.7), 1.0 - exp(-6.0 * delta))
+	var bank := clampf(_turn_s * 0.11 * (0.35 + s01), -0.4, 0.4) * live
+	var crouch := anim_crouch * live
+
+	# Stalking: fold the legs, then lower the body by however much that lifted the feet.
+	if crouch > 0.01:
+		var before := _feet_height()
+		for side: String in ["L", "R"]:
+			_turn_bone(_mb["thigh_" + side], crouch * 0.5)
+			_turn_bone(_mb["shin_" + side], -crouch * 0.8)
+			_turn_bone(_mb["meta_" + side], crouch * 0.42)
+			_turn_bone(_mb["foot_" + side], -crouch * 0.12)
+		var base := skeleton.get_bone_global_pose(_mb["base"])
+		base.origin.y -= _feet_height() - before
+		skeleton.set_bone_global_pose(_mb["base"], base)
+	_turn_bone(_mb["base"], anim_pitch, 0.0, bank)
+
+	var ly := _look_yaw_s * live
+	var lp := _look_pitch_s * live
+	var down := anim_head_down * live * (0.0 if _clip.begins_with("eat") else 1.0)
+	var stretch := crouch * 0.3
+	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch, ly * 0.3)
+	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5, ly * 0.3)
+	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1, ly * 0.4, -bank * 0.4)
+	if _shot == "" and anim_bite > 0.02:
+		_turn_bone(_mb["jaw"], -minf(anim_bite, 1.0) * 0.55 * live)
+	if hide_head and int(_mb["neck1"]) >= 0:
+		skeleton.set_bone_pose_scale(_mb["neck1"], Vector3(0.001, 0.001, 0.001))
+
+
+func _feet_height() -> float:
+	return (skeleton.get_bone_global_pose(_mb["foot_L"]).origin.y + skeleton.get_bone_global_pose(_mb["foot_R"]).origin.y) * 0.5

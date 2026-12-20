@@ -299,6 +299,7 @@ func _hunt(top: float) -> Vector3:
 func _bite(tgt: DinoAgent) -> void:
 	attack_cd = float(spec["attack_cd"])
 	_bite_anim = 1.0
+	body.act("attack")
 	tgt.take_damage(float(spec["damage"]) * size * manager.damage_mult(), self, "bite")
 	if Game.fx != null:
 		Game.fx.blood(tgt.closest_on_spine(global_position), Vector3.UP, 0.6)

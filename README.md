@@ -140,6 +140,44 @@ arranged so those can be dropped in without touching gameplay:
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
 
+## Dinosaur models
+
+The raptors and the Tyrannosaurus can wear real, animated models in place of the
+generated bodies. The models are from Rifat3D's "Pack of theropods", which is a paid
+pack, so **its files are not in this repo and must never be committed while the repo
+is public**. They live in `local_models/`, which git ignores. Without them the game
+uses the generated animals and everything else works the same.
+
+- `scripts/dino/dino_models.gd` finds the models. `DinoBody` wears one when it is there
+  and picks its clips (idle, walk, trot, run, jump, feeding, death) from the same
+  `anim_*` values that pose the generated body. Agents call `body.act("attack")`,
+  `act("roar")` and `act("hit")` for the things only a model has a clip for.
+- On top of the clips the code adds what they cannot know: the slope underfoot, the
+  lean into a turn, where the animal is looking, and the stalking crouch.
+- A model is scaled so that its hips are as high as the generated animal's. `fit` in
+  `DinoModels.MODELS` adjusts that per species.
+- Customising: the hide colour tints the model's own skin (the species' usual colour
+  leaves it untouched) and the eye colour applies. Pattern and plumage do nothing on a
+  model. The player's own snout and claws are still the generated ones.
+- The pack also holds an Allosaurus, a Carnotaurus and a Giganotosaurus, not used yet.
+
+To make the files from the pack (Blender 4 or 5, Python with OpenCV), for each animal:
+
+```
+blender -b --disable-autoexec Velociraptor/Unreal/Anim.blend --python tools/dinos/export_dino.py -- \
+    local_models/raptor/raptor.glb Velociraptor/Unreal/Mesh_Velociraptor_LOD2.fbx Velociraptor/Unreal/Mesh_Velociraptor_LOD3.fbx
+python3 tools/dinos/prep_dino_textures.py Velociraptor/Unreal Velociraptor raptor local_models/raptor
+godot --headless --path . --import
+python3 tools/trees/set_import_options.py local_models
+godot --headless --path . --import
+```
+
+(The Tyrannosaurus goes to `local_models/tyrannosaur/tyrannosaur.glb` the same way.)
+`CLIPS` at the top of `export_dino.py` says which of the pack's 105 animations are
+taken and what the game calls them. To look at the result,
+`godot --path . res://scenes/dev_gallery.tscn -- --dinos=C:/tmp/dinos` photographs each
+model in every state.
+
 ## What gets drawn
 
 The map is small enough to build in under a second and keep in memory whole, so nothing
@@ -212,7 +250,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 
 ## Not built yet
 
-- Authored models and animation (see above), and recorded sound.
+- Models for the triceratops and gallimimus, a first-person view built from the raptor
+  model, and recorded sound.
 - More scanned plants. Poly Haven also has two tree stumps that would go in the same
   way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
 - Rebinding controls in the menu.
