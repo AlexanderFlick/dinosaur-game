@@ -49,8 +49,9 @@ Before every push, in order:
 2. Smoke test: `godot --headless --path . --fixed-fps 60 -- --autotest`. It must print
    `AUTOTEST DONE` with no `SCRIPT ERROR`. The health, `latched` and pack numbers vary
    from run to run because the animals' AI is not seeded; that is not a regression.
-   After touching the dinosaurs, run it twice: with `local_models/` in place and with
-   it moved away (that second run is what the public repo gives everyone else).
+   After touching the dinosaurs or the pack, run it twice: as above, and with
+   `--no-models` added after `--autotest` (the generated animals, which is what the
+   public repo gives everyone else).
 
 That is all, by default: Alex does the looking (see Working rules). The tools below are
 for when a change cannot be made at all without seeing it (fitting a new model, baking

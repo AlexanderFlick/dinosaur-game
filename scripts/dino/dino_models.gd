@@ -33,7 +33,9 @@ static var _loaded: Dictionary = {}
 
 
 static func available(id: String) -> bool:
-	if not enabled or not MODELS.has(id):
+	# "-- --no-models" on the command line plays with the generated animals, which is
+	# what everyone without the bought pack gets. The smoke test is run both ways.
+	if not enabled or not MODELS.has(id) or OS.get_cmdline_user_args().has("--no-models"):
 		return false
 	var base := DIR + id + "/" + id
 	return ResourceLoader.exists(base + ".glb") and FileAccess.file_exists(base + ".json") and ResourceLoader.exists(base + "_albedo.webp")
