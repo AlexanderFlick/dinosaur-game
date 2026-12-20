@@ -48,6 +48,7 @@ func _ready() -> void:
 		[0.7, func() -> void:
 			_press("move_forward", true)
 			_press("sprint", true)],
+		[1.2, func() -> void: _exercise_systems()],
 		[2.8, func() -> void: _shot("02_sprint")],
 		[3.2, func() -> void: _press("jump", true)],
 		[3.5, func() -> void: _shot("03_leap")],
@@ -56,6 +57,12 @@ func _ready() -> void:
 			_press("sprint", false)
 			_press("move_forward", false)
 			_press("stalk", true)],
+		[5.3, func() -> void:
+			# Put the triceratops within pouncing range so the latch is always exercised.
+			if is_instance_valid(_tri) and _tri.alive:
+				var pl: RaptorPlayer = Game.player
+				_tri.global_position = Game.terrain.snap(pl.global_position + pl.flat_look() * 9.5)
+				_tri.reset_physics_interpolation()],
 		[5.4, func() -> void: _shot("04_stalk")],
 		[5.6, func() -> void: _press("jump", true)],
 		[5.75, func() -> void:
@@ -90,6 +97,43 @@ func _ready() -> void:
 			else:
 				_finish()],
 	]
+
+
+## Poke the parts a scripted run would not reach on its own: a kill, feeding, the roar,
+## pack orders, every customization path, and a save/load round trip.
+func _exercise_systems() -> void:
+	var player: RaptorPlayer = Game.player
+	var before := Game.profile.duplicate(true)
+	if is_instance_valid(_prey):
+		player.call("_deal", _prey, 9999.0, "bite")
+		player.health = 20.0
+		player.call("_feed", _prey)
+		print("AUTOTEST fed: health now %.0f, carcass meat %.0f" % [player.health, _prey.meat])
+		_prey.meat = 0.0
+	player.call("_roar")
+	var seen: DinoAgent = Game.wildlife.pick_target(player.camera.global_position, player.look_dir(), 90.0, 0.5, false)
+	print("AUTOTEST sighted: ", String(seen.spec["name"]) if seen != null else "nothing")
+	Game.pack.recall()
+	Game.set_profile_value("feathers", 3)
+	Game.set_profile_value("size", 1.12)
+	Game.set_profile_value("pack_size", 9)
+	Game.set_profile_value("pattern", 3)
+	Game.set_profile_value("base_color", Color(0.2, 0.3, 0.35))
+	Game.randomize_look()
+	Game.bump_stat("hide", -1)
+	Game.bump_stat("legs", 1)
+	Game.toggle_ability("ambush")
+	Game.toggle_ability("air_twist")
+	main.call("_open_menu")
+	main.call("_resume")
+	Game.save_data()
+	Game.load_data()
+	print("AUTOTEST profile round trip: pack=%d members=%d legs=%d abilities=%s" % [
+		int(Game.profile["pack_size"]), Game.pack.members.size(), int(Game.profile["legs"]), str(Game.profile["abilities"])])
+	# Put things back so the rest of the run is comparable from one run to the next.
+	Game.profile = before
+	Game.profile_changed.emit()
+	Game.settings_changed.emit()
 
 
 func _press(action: String, on: bool) -> void:
@@ -164,5 +208,7 @@ func _finish() -> void:
 	print("AUTOTEST tri=%s rex=%s" % [
 		("%.0f" % _tri.health) if is_instance_valid(_tri) else "gone",
 		("%.0f" % _rex.health) if is_instance_valid(_rex) else "gone"])
+	if FileAccess.file_exists(Game.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.save_path))
 	print("AUTOTEST DONE")
 	get_tree().quit()

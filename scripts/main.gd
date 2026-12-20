@@ -100,6 +100,8 @@ func _ready() -> void:
 	Game.settings_changed.connect(_on_settings_changed)
 
 	if args.has("autotest"):
+		# The test edits and saves the profile; keep it away from the real save file.
+		Game.save_path = "user://autotest_profile.json"
 		var tester: Node = load("res://scripts/dev/autotest.gd").new()
 		tester.set("main", self)
 		tester.set("out_dir", String(args["autotest"]))

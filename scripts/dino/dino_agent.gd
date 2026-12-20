@@ -34,6 +34,7 @@ var attack_cd := 0.0
 var last_attacker: Node3D
 var latchers: Array[Node3D] = []
 var knock := Vector3.ZERO
+var in_water := false
 
 var _yaw_rate := 0.0
 var _flash := 0.0
@@ -120,7 +121,9 @@ func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -
 		want *= lerpf(0.3, 1.0, maxf(cos(diff), 0.0))
 	else:
 		_yaw_rate = 0.0
-	speed = move_toward(speed, want * speed_mult, accel * delta)
+	# Wading and swimming are slower than running.
+	var wet := 0.62 if in_water else 1.0
+	speed = move_toward(speed, want * speed_mult * wet, accel * delta)
 	var f := forward()
 	vel.x = f.x * speed + knock.x
 	vel.z = f.z * speed + knock.z
@@ -129,7 +132,10 @@ func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -
 	p.x += vel.x * delta
 	p.z += vel.z * delta
 	p = veg.resolve(p, radius * 0.55)
-	var ground := terrain.height_at(p.x, p.z)
+	# Small animals float once the water is deeper than their legs; big ones wade.
+	var bed := terrain.height_at(p.x, p.z)
+	var ground := maxf(bed, Terrain.WATER_LEVEL - float(spec["height"]) * size * 0.42)
+	in_water = bed < Terrain.WATER_LEVEL - 0.15
 	if grounded:
 		p.y = ground
 		vel.y = 0.0
@@ -274,7 +280,7 @@ func tick_common(delta: float) -> void:
 			var p := global_position
 			var f := forward()
 			p += f * speed * delta
-			p.y = terrain.height_at(p.x, p.z) - _sunk
+			p.y = maxf(terrain.height_at(p.x, p.z), Terrain.WATER_LEVEL - float(spec["height"]) * size * 0.42) - _sunk
 			global_position = p
 		if (_dead_time > CARCASS_TIME or meat <= 0.0) and _dead_time > 6.0:
 			_sunk += delta * 0.45

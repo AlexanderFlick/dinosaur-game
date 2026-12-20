@@ -108,7 +108,7 @@ func _draw() -> void:
 			_text(c + Vector2(-100, 52), "POUNCE", 18, col, HORIZONTAL_ALIGNMENT_CENTER, 200.0)
 	if player.latched_to != null:
 		draw_arc(c, 26.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(player.grip, 0.0, 1.0), 40, Color(1.0, 0.5, 0.2, 0.95), 4.0, true)
-		_text(c + Vector2(-200, 70), "HOLDING ON   bite to tear   Space to leap clear", 18, Color(1, 0.9, 0.8, 0.9), HORIZONTAL_ALIGNMENT_CENTER, 400.0)
+		_text(c + Vector2(-400, 70), "HOLDING ON   bite to tear   jump to leap clear", 18, Color(1, 0.9, 0.8, 0.9), HORIZONTAL_ALIGNMENT_CENTER, 800.0)
 
 	# Health and pack.
 	var hx := 44.0

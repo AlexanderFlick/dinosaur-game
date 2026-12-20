@@ -121,7 +121,7 @@ func _build_preview() -> Control:
 	env.background_color = Color(0, 0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.6, 0.66)
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 1.3
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -140,8 +140,8 @@ func _build_preview() -> Control:
 
 	var ground := MeshInstance3D.new()
 	var disc := CylinderMesh.new()
-	disc.top_radius = 2.6
-	disc.bottom_radius = 2.6
+	disc.top_radius = 2.3
+	disc.bottom_radius = 2.3
 	disc.height = 0.06
 	disc.radial_segments = 48
 	var gm := StandardMaterial3D.new()
@@ -156,12 +156,13 @@ func _build_preview() -> Control:
 	_viewport.add_child(_turntable)
 	preview = DinoBody.new()
 	_turntable.add_child(preview)
-	preview.position = Vector3(0.0, 0.0, -0.2)
+	# Centre the turntable on the middle of the body rather than the hips.
+	preview.position = Vector3(0.0, 0.0, -0.37)
 
 	var cam := Camera3D.new()
-	cam.fov = 34.0
-	cam.position = Vector3(0.0, 1.25, 6.4)
-	cam.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	cam.fov = 30.0
+	cam.position = Vector3(0.0, 1.45, 8.6)
+	cam.rotation_degrees = Vector3(-4.5, 0.0, 0.0)
 	_viewport.add_child(cam)
 	cam.make_current()
 	return holder

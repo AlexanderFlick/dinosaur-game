@@ -138,7 +138,7 @@ func _wrap(m: ShaderMaterial, tile: float, channel: float, fade_start: float, fa
 # --------------------------------------------------------------------------- ground cover
 
 func _build_ground_cover(quality: int) -> void:
-	var grass_counts := [12000, 22000, 34000, 48000]
+	var grass_counts := [9000, 17000, 26000, 40000]
 	var fern_counts := [1800, 3200, 4800, 6500]
 	var grass_tile := 64.0
 	var fern_tile := 136.0

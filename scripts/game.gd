@@ -48,6 +48,8 @@ const ABILITIES := {
 
 var profile: Dictionary = {}
 var settings: Dictionary = {}
+## Where the profile is saved. The smoke test points this at a scratch file.
+var save_path := SAVE_PATH
 
 # Live references, set by Main while a hunt is running.
 var terrain: Terrain
@@ -316,15 +318,15 @@ func save_data() -> void:
 	for k in profile.keys():
 		var v: Variant = profile[k]
 		out["profile"][k] = (v as Color).to_html(false) if v is Color else v
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(out, "\t"))
 
 
 func load_data() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(save_path, FileAccess.READ)
 	if f == null:
 		return
 	var parsed: Variant = JSON.parse_string(f.get_as_text())

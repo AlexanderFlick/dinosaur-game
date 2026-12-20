@@ -454,7 +454,7 @@ func _jump(hv: Vector3, spd: float, dir: Vector3, sprint_top: float) -> void:
 		add_trauma(0.18)
 	else:
 		var run := clampf(spd / maxf(sprint_top, 0.1), 0.0, 1.2)
-		velocity.y = (8.6 + 3.2 * run) * sqrt(power)
+		velocity.y = (9.4 + 3.8 * run) * sqrt(power)
 		var kick := dir * (1.5 + 2.0 * run)
 		velocity.x += kick.x
 		velocity.z += kick.z

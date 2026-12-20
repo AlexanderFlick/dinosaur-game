@@ -81,7 +81,8 @@ func _build_upper() -> ArrayMesh:
 	for row: Array in rows:
 		var c := Vector3(0.0, row[1], row[0]) - HINGE
 		rings.append(DinoMesh.ring(c, row[2], row[3], 0.012, 0, 0, 0.0, -float(row[0])))
-	m.add_loft(rings, 12, DinoMesh.MASK_SKIN, true, true, -1.0, -1)
+	# A fixed shade for the whole snout: seen from behind the eyes it is all upper side.
+	m.add_loft(rings, 12, DinoMesh.MASK_SKIN, true, true, 0.74, -1)
 	for i in 9:
 		var t := float(i) / 8.0
 		var z := lerpf(-0.22, -0.62, t)
