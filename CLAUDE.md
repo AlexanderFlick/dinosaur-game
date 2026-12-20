@@ -13,8 +13,8 @@ project layout and where to tune things. Read it first.
   motion, so ask before reworking it).
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks.
-- Real models instead of generated ones: Poly Haven trees first (see below), dinosaur
-  models later.
+- Real models instead of generated ones. The Poly Haven fir is in (see below); he
+  liked those trees, so more from Poly Haven is welcome. Dinosaur models later.
 - Pack behaviour is something he wants to work on but has not specified. Ask what he
   wants before changing it.
 
@@ -58,52 +58,46 @@ The smoke test writes its save to `user://autotest_profile.json`, never the real
 - A global shader uniform must be declared in `project.godot` under `[shader_globals]`
   (`eye_glow`, `wind_gust`) before `RenderingServer.global_shader_parameter_set`.
 - `pow()` of a slightly negative number gives NaN pixels (bright blobs). Clamp first.
+- On a two-sided material Godot turns `NORMAL` round for back faces before `fragment()`
+  runs. Foliage that relies on its own smooth normals has to turn it back.
+- A static var holding resources is still alive at shutdown; `TreeModels.release()` is
+  called from `_exit_tree`.
 - The sky shader draws clouds first, then mountains and the volcano in front of them.
 - Volumetric fog also covers the sky (`volumetric_fog_sky_affect`); too much hides the
   skyline.
 
 ## What the world costs (High preset, average of eight views)
 
-About 1.8M triangles in the main view and 1.7M in the shadow pass, 660 draw calls.
-Before the distance work it was 3.4M and 7.7M. The map holds about 1,780 trees.
-Frame rate on a real graphics card has not been measured.
+About 1.85M triangles in the main view and 1.45M in the shadow pass, 880 draw calls,
+with the scanned firs in. Before any distance work it was 3.4M and 7.7M with 514 draw
+calls. The map holds about 1,780 trees, of which about 1,020 are firs. Draw calls are
+the number to watch now: every fir chunk is several batches. Frame rate on a real
+graphics card has not been measured.
 
-## Next job: Poly Haven trees
+## Scanned trees
 
-Alex chose Poly Haven's scanned trees (CC0) and likes how they look. They could not be
-downloaded from the earlier session because its network was restricted.
+The fir is done: three trees from Poly Haven's `fir_tree_01` (CC0), each with a close-up
+model, a middle-distance model and a baked card. `assets/trees/README.md` has the whole
+recipe and the reasons behind it; `tools/trees/` has the scripts. Read that before
+touching the trees. Things that cost time the first time:
 
-- Catalogue: `https://api.polyhaven.com/assets?type=models&categories=trees`.
-  Files for one asset: `https://api.polyhaven.com/files/<id>` (downloads come from
-  `dl.polyhaven.org`). The "Pine Forest" collection is the useful one:
-  `fir_tree_01` (7.9M triangles; the .blend is 219 MB, the glTF .bin 478 MB),
-  `pine_tree_01` (17.4M), `fir_sapling` (433k), `fir_sapling_medium` (2.3M),
-  `pine_sapling_small` (398k), `pine_sapling_medium` (9.8M), `tree_stump_01`, `tree_stump_02`.
-- There are no tree ferns, cycads or araucarias on Poly Haven. Those stay generated.
-- They are far too heavy to use as they are: one fir has about four times the triangles
-  of every tree on the map today. Each needs three versions:
-  1. close up: a reduced model, roughly 10k to 15k triangles;
-  2. middle distance: roughly 1k to 2k;
-  3. far: a flat card baked from the model (not built yet; needs a small card shader that
-     turns to face the camera, takes the scene's light and casts a shadow).
-- The assets are marked "LODs" and "Geometry Nodes" on the site, so the .blend may
-  already contain lighter versions or a detail setting. Check that before decimating:
-  needles are real geometry, and plain decimation ruins them.
-- Blender runs headless for this (`apt install blender python3-numpy`, then
-  `blender -b --python script.py`; glTF export works). Open downloaded files with
-  auto-run scripts off.
-- Commit only the reduced models and textures of 2K or smaller. Keep the originals out
-  of the repo.
-- Where they plug in: `_build_trees()` in `scripts/world/vegetation.gd`. Each species has
-  `levels` (meshes, nearest first) and `ends` (distances where a chunk steps down).
-  `_add_batch()` makes one batch shown between two distances and cross-fades. Today
-  there are two levels; scanned trees need three, so extend the loop that builds the
-  far batches. Trunk collision and AI avoidance come from `_add_cylinder()` and
-  `_add_obstacle()`, which only need a trunk radius.
-- Imported foliage needs wind. Reuse the `wind_gust` global and the approach in
-  `shaders/foliage_common.gdshaderinc`.
-- Measure with `--perf` before and after, and render the moods to check the trees in
-  every light.
+- Poly Haven's network hosts are `api.polyhaven.com` (catalogue and file lists, for
+  example `https://api.polyhaven.com/files/<id>`) and `dl.polyhaven.org` (downloads). A
+  session only reaches them if Alex has allowed them in his Claude network settings.
+- The tree files already contain lighter versions (objects named `..._LOD1`, `..._LOD2`).
+  Start from `LOD2`; even that is 30k to 70k triangles.
+- Their UVs are a plain 3D attribute called `UVMap`, not a UV layer. Convert it before
+  decimating or exporting.
+- Do not collapse-decimate the branches (stray triangles) and do not decimate foliage
+  after setting its normals (they are lost).
+- Export from Blender with `export_materials='EXPORT'` or the surfaces arrive unnamed.
+- After adding assets, import once, then set the `.import` files (VRAM compression and
+  mipmaps for textures, no automatic LODs for models) and import again. Commit them.
+- Other Pine Forest models that would go in the same way: `pine_tree_01` (17.4M
+  triangles, 571 MB .blend), `fir_sapling`, `pine_sapling_small`, `tree_stump_01`,
+  `tree_stump_02`. Poly Haven has no tree ferns, cycads or araucarias.
+- Blender runs headless: `apt install blender python3-numpy`, then
+  `blender -b --disable-autoexec file.blend --python script.py -- args`.
 
 ## Later
 

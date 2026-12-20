@@ -3,10 +3,10 @@
 A first-person velociraptor game for Godot 4. You run, leap and pounce as a raptor at the
 head of a pack that flows around you like a shoal, and hunt other dinosaurs together.
 
-Everything in the project is generated in code: terrain, sky, plants, dinosaurs and
-their animation. There are no imported art or audio assets yet (see
-[Realism and assets](#realism-and-assets)). Sound is switched off for now (see
-[Sound](#sound)).
+Almost everything is generated in code: terrain, sky, grass, ferns, dinosaurs and their
+animation. The fir trees are the exception: they are scanned trees from Poly Haven, cut
+down for the game (see [Realism and assets](#realism-and-assets)). Sound is switched off
+for now (see [Sound](#sound)).
 
 ## Running it
 
@@ -55,7 +55,8 @@ shakes you off.
   of four abilities (Rally Roar, Air Twist, Blood Rush, Ambush); pack size and whether
   packmates vary. Saved to `user://raptor_profile.json`.
 - **World**: a 768 m seeded map with hills, ridges, rivers, forest and a ring of
-  snow-capped mountains.
+  snow-capped mountains. The forest is about a thousand scanned firs (three different
+  trees, each turned and scaled at random) with generated tree ferns and cycads.
 - **Grass**: long blades in clumps, after the fields in Ghost of Tsushima. The whole
   field leans downwind, gusts cross it as moving bands of flattened, lighter grass,
   patches grow taller or drier than others, and it parts around the player. Storm light
@@ -78,7 +79,7 @@ scenes/dev_gallery.tscn     developer scene: the world plus every species lined 
 scripts/
   game.gd                   autoload: input map, raptor profile, settings, save data
   main.gd                   builds the world and switches between menu and hunt
-  world/                    terrain, vegetation, sky/sun/fog/water and quality presets
+  world/                    terrain, vegetation, scanned trees, sky/sun/fog/water, quality presets
   dino/                     species data, procedural mesh + skeleton + animation, AI base
   player/                   first-person controller and the visible snout and claws
   pack/                     pack members and the pack manager
@@ -86,7 +87,9 @@ scripts/
   fx/                       particles and synthesised audio (audio is switched off)
   ui/                       HUD and the menu / customization screen
   dev/                      gallery and the scripted smoke test
-shaders/                    sky, terrain, ground cover, fronds, skin, feathers, water
+shaders/                    sky, terrain, ground cover, fronds, trees, skin, feathers, water
+assets/trees/               the scanned firs: models, textures, and how they were made
+tools/trees/                scripts that cut Poly Haven's trees down (Blender and Python)
 ```
 
 ### Where to tune things
@@ -111,9 +114,10 @@ shaders/                    sky, terrain, ground cover, fronds, skin, feathers, 
 ## Realism and assets
 
 The request for this game was "hyper realistic". This build gets there in behaviour
-(momentum, pack tactics, animals that react) and in lighting, but not yet in models: the
-dinosaurs are procedural meshes with procedural animation, which reads as stylised up
-close. Photoreal animals need authored models, textures and animation. The code is
+(momentum, pack tactics, animals that react), in lighting, and now in the fir trees,
+which are scans of real trees (Fir Tree 01 from Poly Haven, licence CC0). The dinosaurs
+are still procedural meshes with procedural animation, which reads as stylised up
+close, and so are the tree ferns and cycads. Photoreal animals need authored models, textures and animation. The code is
 arranged so those can be dropped in without touching gameplay:
 
 - `DinoBody` is the only class that knows what a dinosaur looks like. Gameplay drives it
@@ -121,8 +125,8 @@ arranged so those can be dropped in without touching gameplay:
   model and an `AnimationTree` that reads the same values.
 - `AudioBank.streams` maps sound names to streams. Replace any entry with a recording.
   (Sound is currently off; see [Sound](#sound).)
-- Trees, ferns and rocks are MultiMeshes built in `vegetation.gd`; swap the generated
-  meshes for scanned ones.
+- The firs show how a scanned model goes in (`assets/trees/README.md`). Tree ferns,
+  cycads, ferns and rocks are still generated meshes in `vegetation.gd`.
 
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
@@ -137,18 +141,20 @@ according to where the player is:
   the camera are skipped. Cells step down in detail with distance (blades with fewer
   triangles, then half as many, wider blades), and a small extra grid thickens the grass
   in the few metres around the player. Only nearby ferns cast shadows.
-- **Trees** are grouped in 64 m chunks. Chunks within about 115 m are drawn in full;
-  beyond that each chunk cross-fades to a distant version of the same trees with about
-  a quarter of the triangles. Small plants stop casting shadows far away and are dropped
-  altogether in the distance.
+- **Firs** are grouped in 32 m chunks and have three levels: the full model within
+  about 46 m, a light model out to about 130 m, and beyond that a flat card that turns
+  to face the camera. Levels cross-fade. Up close the light model stands in for the
+  full one's shadow, which costs far less and looks the same on the ground.
+- **Tree ferns and cycads** (still generated) are in 64 m chunks with a full and a
+  distant level. They stop casting shadows far away and are dropped in the distance.
 - **Rocks** are in chunks too, so the ones out of view or out of shadow range are skipped.
 - **Animals** think four times less often when far from the player, animate at half
   rate in the middle distance, and are not animated at all when far away or behind the
   camera.
 
-Each kind of tree has a list of levels (`_build_trees()` in `vegetation.gd`). Imported
-tree models go in the same way: a full model for close up, a reduced one further out
-and a flat card for the distance.
+The levels are set up in `_build_trees()` in `vegetation.gd`, and the scanned models are
+loaded by `scripts/world/tree_models.gd`. `assets/trees/README.md` explains how the firs
+were made from Poly Haven's files and how to add another tree.
 
 To see what a change costs, the gallery prints triangles and draw calls from eight
 fixed viewpoints:
@@ -178,6 +184,9 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
+- **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders the three firs at each
+  level of detail from the same viewpoints. `--bake-cards=C:/tmp/cards` re-makes the
+  pictures used for distant firs.
 - **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
 
   ```
@@ -189,8 +198,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 ## Not built yet
 
 - Authored models and animation (see above), and recorded sound.
-- Flat-card versions of distant trees. The generated trees are light enough without
-  them; scanned trees will need them.
+- More scanned plants. Poly Haven also has a pine, saplings and stumps that would go
+  in the same way as the fir. It has no tree ferns or cycads.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
 - Rain, and a true day/night clock (the moods are fixed looks, not times of day).

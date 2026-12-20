@@ -20,6 +20,10 @@ func _ready() -> void:
 	var args := _args()
 	if args.has("quality"):
 		Game.settings["quality"] = int(args["quality"])
+	if args.has("bake-cards"):
+		await _bake_cards(String(args["bake-cards"]))
+		get_tree().quit()
+		return
 	var t0 := Time.get_ticks_msec()
 	terrain = Terrain.new()
 	add_child(terrain)
@@ -64,6 +68,12 @@ func _ready() -> void:
 		_run_moods(String(args["moods"]), origin, int(args.get("only", -1)))
 	elif args.has("perf"):
 		_run_perf(origin, String(args["perf"]))
+	elif args.has("trees"):
+		_run_trees(String(args["trees"]), origin)
+
+
+func _exit_tree() -> void:
+	TreeModels.release()
 
 
 func _args() -> Dictionary:
@@ -76,6 +86,8 @@ func _args() -> Dictionary:
 
 
 func _process(delta: float) -> void:
+	if cam == null:
+		return
 	for i in bodies.size():
 		var b := bodies[i]
 		b.anim_speed = 0.0 if i == 0 else b.run_speed * 0.6
@@ -108,6 +120,103 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## One wide shot and one ground-level shot per mood.
+## --bake-cards=<dir> renders the picture each distant fir is drawn with: every fir from
+## the side with no lighting, once in colour and once with its surface directions as
+## colour, into two sheets. Copy them to assets/trees/fir/ after checking them.
+func _bake_cards(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	RenderingServer.global_shader_parameter_set("wind_gust", 0.0)
+	var firs := TreeModels.firs()
+	var slot := Vector2i(512, 1024)
+	for pass_name: String in ["colour", "normals"]:
+		for m in TreeModels.fir_materials():
+			m.set_shader_parameter("bake_normals", 1.0 if pass_name == "normals" else 0.0)
+		var sheet := Image.create(slot.x * firs.size(), slot.y, false, Image.FORMAT_RGBA8)
+		for i in firs.size():
+			var vp := SubViewport.new()
+			# Twice the size, then scaled down, for smooth edges.
+			vp.size = slot * 2
+			vp.transparent_bg = true
+			vp.own_world_3d = true
+			vp.msaa_3d = Viewport.MSAA_4X
+			vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
+			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			add_child(vp)
+			var tree := MeshInstance3D.new()
+			tree.mesh = firs[i]["near"]
+			vp.add_child(tree)
+			var shot := Camera3D.new()
+			shot.projection = Camera3D.PROJECTION_ORTHOGONAL
+			shot.size = TreeModels.CARD_HEIGHT
+			shot.near = 1.0
+			shot.far = 200.0
+			shot.position = Vector3(0.0, TreeModels.CARD_BOTTOM + TreeModels.CARD_HEIGHT * 0.5, 80.0)
+			vp.add_child(shot)
+			shot.make_current()
+			for f in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img := vp.get_texture().get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			img.resize(slot.x, slot.y, Image.INTERPOLATE_LANCZOS)
+			sheet.blit_rect(img, Rect2i(Vector2i.ZERO, slot), Vector2i(slot.x * i, 0))
+			vp.queue_free()
+		var out := dir.path_join("fir_cards.png" if pass_name == "colour" else "fir_cards_n.png")
+		sheet.save_png(out)
+		print("baked ", out)
+	for m in TreeModels.fir_materials():
+		m.set_shader_parameter("bake_normals", 0.0)
+
+
+## --trees=<dir> lines the three firs up at each level of detail, for comparing them.
+func _run_trees(dir: String, origin: Vector3) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	for b in bodies:
+		b.visible = false
+	var firs := TreeModels.firs()
+	var spots: Array[Vector3] = []
+	for i in firs.size():
+		spots.append(terrain.snap(origin + Vector3(-9.0 + 9.0 * i, 0.0, -24.0)))
+	var sets := {"near": [], "mid": [], "card": []}
+	for i in firs.size():
+		for level: String in sets.keys():
+			if level == "card" and not TreeModels.has_cards():
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = TreeModels.card_mesh() if level == "card" else firs[i][level]
+			mm.instance_count = 1
+			mm.set_instance_transform(0, Transform3D(Basis.IDENTITY, spots[i]))
+			mm.set_instance_custom_data(0, Color(float(i), 0.5, 0.0, 1.0))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.visible = false
+			add_child(mmi)
+			(sets[level] as Array).append(mmi)
+	var views := [
+		["lineup", origin + Vector3(0.0, 7.0, 6.0), origin + Vector3(0.0, 8.5, -24.0)],
+		["far", origin + Vector3(0.0, 5.0, 70.0), origin + Vector3(0.0, 8.0, -24.0)],
+		["close", spots[0] + Vector3(2.5, 1.6, 4.5), spots[0] + Vector3(0.0, 5.5, 0.0)],
+	]
+	for level: String in sets.keys():
+		if (sets[level] as Array).is_empty():
+			continue
+		for other: String in sets.keys():
+			for node: MultiMeshInstance3D in sets[other]:
+				node.visible = other == level
+		for v: Array in views:
+			cam.position = v[1]
+			cam.look_at(v[2], Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 5:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%s.png" % [String(v[0]), level]))
+			print("shot ", level, " ", v[0])
+	get_tree().quit()
+
+
 ## --perf prints what the renderer draws from fixed viewpoints: triangles and draw calls
 ## in the main pass and in the shadow pass. The numbers do not depend on the graphics
 ## card, so they can be compared between versions. --perf=<dir> also saves screenshots.

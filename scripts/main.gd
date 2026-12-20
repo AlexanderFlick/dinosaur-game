@@ -199,3 +199,7 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		Game.save_data()
+
+
+func _exit_tree() -> void:
+	TreeModels.release()

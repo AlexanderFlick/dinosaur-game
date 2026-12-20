@@ -12,6 +12,11 @@ const TREE_NEAR := 115.0
 ## Half the width of the band over which the two cross-fade.
 const TREE_FADE := 12.0
 const ROCK_CHUNK := 128.0
+## Scanned firs are heavier, so they sit in smaller chunks and step down sooner: the
+## full model up close, a light model in the middle distance, then a flat card.
+const FIR_CHUNK := 32.0
+const FIR_NEAR := 46.0
+const FIR_MID := 130.0
 const HASH_CELL := 10.0
 ## Height of the tallest blade in a clump before per-plant and per-patch variation.
 const GRASS_HEIGHT := 0.7
@@ -542,46 +547,8 @@ func _add_trunk(mesh: ArrayMesh, height: float, r_base: float, r_top: float, fla
 	mesh.surface_set_material(mesh.get_surface_count() - 1, _bark_mat)
 
 
-## `full` is the close-up tree. The distant version draws the same random numbers, so it
-## has the same shape, but keeps every other bough (made wider) and far fewer triangles.
-func _make_conifer(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var mesh := ArrayMesh.new()
-	var height := 19.0
-	if full:
-		_add_trunk(mesh, height, 0.46, 0.07, 0.22, rng)
-	else:
-		_add_trunk(mesh, height, 0.46, 0.07, 0.22, rng, 5, 3)
-	var verts := PackedVector3Array()
-	var nrms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var idx := PackedInt32Array()
-	var whorls := 13
-	for w in whorls:
-		var hf := float(w) / (whorls - 1)
-		var y := lerpf(height * 0.34, height * 0.97, hf)
-		var boughs := 6 if w < 8 else 5
-		var length := lerpf(5.2, 1.1, pow(hf, 0.85)) * rng.randf_range(0.85, 1.1)
-		var twist := rng.randf() * TAU
-		for b in boughs:
-			var a := twist + TAU * float(b) / boughs + rng.randf_range(-0.2, 0.2)
-			var dir := Vector3(cos(a), 0.0, sin(a))
-			var rise := lerpf(0.12, 0.55, hf) + rng.randf_range(-0.08, 0.08)
-			var droop := lerpf(0.55, 0.3, hf)
-			if not full and b % 2 == 1:
-				continue
-			_add_frond(verts, nrms, uvs, idx, Vector3(0, y, 0) + dir * 0.1, dir, length, length * (0.42 if full else 0.7), rise, droop, 5 if full else 2)
-	# Leader tuft at the very top.
-	for b in 4:
-		var a2 := TAU * float(b) / 4.0 + 0.4
-		var dir2 := Vector3(cos(a2), 0.0, sin(a2))
-		_add_frond(verts, nrms, uvs, idx, Vector3(0, height * 0.98, 0), dir2, 1.1, 0.5, 1.6, 0.6, 4 if full else 1)
-	_commit(verts, nrms, uvs, idx, mesh)
-	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
-	return mesh
-
-
+## `full` is the close-up plant. The distant version draws the same random numbers, so
+## it has the same shape, but far fewer triangles.
 func _make_tree_fern(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
@@ -632,15 +599,17 @@ func _make_cycad(seed_value: int, mat: ShaderMaterial, full: bool) -> ArrayMesh:
 
 
 func _build_trees() -> void:
-	var conifer_mat := _frond_material(Color(0.025, 0.06, 0.03), Color(0.12, 0.24, 0.10), 26.0, 0.05, 14.0)
 	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.10, 5.0)
 	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.04, 2.0)
-	# "ends" are the distances at which a chunk steps down to the next level.
+	var firs := TreeModels.firs()
+	# Kinds 0, 1 and 4 are the three scanned firs. Kinds 2 and 3 are generated here, each
+	# with a full and a distant level; "ends" is where a chunk steps down to the next.
 	var species := [
-		{"levels": [_make_conifer(11, conifer_mat, true), _make_conifer(11, conifer_mat, false)], "ends": [TREE_NEAR], "trunk": 0.46, "smin": 0.7, "smax": 1.35},
-		{"levels": [_make_conifer(12, conifer_mat, true), _make_conifer(12, conifer_mat, false)], "ends": [TREE_NEAR], "trunk": 0.46, "smin": 0.55, "smax": 1.1},
+		{"fir": 0, "trunk": firs[0]["trunk"], "smin": 0.75, "smax": 1.2},
+		{"fir": 1, "trunk": firs[1]["trunk"], "smin": 0.8, "smax": 1.3},
 		{"levels": [_make_tree_fern(21, treefern_mat, true), _make_tree_fern(21, treefern_mat, false)], "ends": [TREE_NEAR * 0.7], "trunk": 0.2, "smin": 0.7, "smax": 1.3},
 		{"levels": [_make_cycad(31, cycad_mat, true), _make_cycad(31, cycad_mat, false)], "ends": [TREE_NEAR * 0.55], "trunk": 0.38, "smin": 0.7, "smax": 1.5},
+		{"fir": 2, "trunk": firs[2]["trunk"], "smin": 0.8, "smax": 1.25},
 	]
 	# species index -> chunk -> Array[Transform3D]
 	var buckets: Array = []
@@ -681,10 +650,16 @@ func _build_trees() -> void:
 				kind = 3 if pick < 0.7 else (0 if pick < 0.85 else 2)
 			if kind < 0:
 				continue
+			if kind <= 1:
+				# One in four of the firs is the third, sparser tree.
+				var third := sin(x * 91.7 + z * 47.3) * 9871.3
+				if third - floorf(third) < 0.25:
+					kind = 4
 			var sp: Dictionary = species[kind]
 			var s := lerpf(sp["smin"], sp["smax"], size_roll)
 			var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, h, z))
-			var key := Vector2i(floori((x + Terrain.HALF) / TREE_CHUNK), floori((z + Terrain.HALF) / TREE_CHUNK))
+			var chunk := FIR_CHUNK if sp.has("fir") else TREE_CHUNK
+			var key := Vector2i(floori((x + Terrain.HALF) / chunk), floori((z + Terrain.HALF) / chunk))
 			var bucket: Dictionary = buckets[kind]
 			if not bucket.has(key):
 				bucket[key] = []
@@ -692,36 +667,52 @@ func _build_trees() -> void:
 			var trunk_r: float = sp["trunk"] * s
 			_add_obstacle(x, z, trunk_r)
 			_add_cylinder(Vector3(x, h, z), trunk_r, 6.0 if kind != 3 else 1.3 * s)
-	# Close up, one batch per kind of tree per chunk.
+
+	var shadows_on := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var shadows_off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shadows_only := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var cards := TreeModels.has_cards()
+	# chunk -> [Array of transforms, Array of which fir each one is]
+	var card_lists := {}
 	for kind2 in species.size():
+		var sp2: Dictionary = species[kind2]
 		var bucket2: Dictionary = buckets[kind2]
 		for key2: Vector2i in bucket2.keys():
-			_add_batch("Trees_%d_%d_%d" % [kind2, key2.x, key2.y], bucket2[key2], species[kind2]["levels"][0], 0.0, species[kind2]["ends"][0], true, true)
-	# Far away, both conifers share one batch per chunk, and the small plants stop
-	# casting shadows and are dropped altogether in the distance.
+			var list: Array = bucket2[key2]
+			if sp2.has("fir"):
+				var fir: Dictionary = firs[sp2["fir"]]
+				var tag := "%d_%d_%d" % [kind2, key2.x, key2.y]
+				# Close up: the full model, with the light model standing in for its shadow.
+				_add_batch("Trees_" + tag, list, fir["near"], 0.0, FIR_NEAR, true, shadows_off, 5.0)
+				_add_batch("TreeShadows_" + tag, list, fir["mid"], 0.0, FIR_NEAR, true, shadows_only, 5.0)
+				_add_batch("TreesMid_" + tag, list, fir["mid"], FIR_NEAR, FIR_MID if cards else 0.0, true, shadows_on, 5.0 if not cards else 9.0)
+				if not card_lists.has(key2):
+					card_lists[key2] = [[], []]
+				(card_lists[key2][0] as Array).append_array(list)
+				for i in list.size():
+					(card_lists[key2][1] as Array).append(float(sp2["fir"]))
+			else:
+				_add_batch("Trees_%d_%d_%d" % [kind2, key2.x, key2.y], list, sp2["levels"][0], 0.0, sp2["ends"][0], true, shadows_on, TREE_FADE)
+	# Far away every fir in a chunk is one batch of cards.
+	if cards:
+		for key3: Vector2i in card_lists.keys():
+			_add_batch("TreeCards_%d_%d" % [key3.x, key3.y], card_lists[key3][0], TreeModels.card_mesh(), FIR_MID, 0.0, true, shadows_on, 9.0, card_lists[key3][1])
+	# The generated plants' distant level: no shadows, and dropped altogether further out.
 	var far_groups := [
-		{"kinds": [0, 1], "shadows": true, "until": 0.0},
-		{"kinds": [2], "shadows": false, "until": 280.0},
-		{"kinds": [3], "shadows": false, "until": 190.0},
+		{"kind": 2, "until": 280.0},
+		{"kind": 3, "until": 190.0},
 	]
-	for g in far_groups.size():
-		var group: Dictionary = far_groups[g]
-		var kinds: Array = group["kinds"]
-		var merged := {}
-		for kind3: int in kinds:
-			var bucket3: Dictionary = buckets[kind3]
-			for key3: Vector2i in bucket3.keys():
-				if not merged.has(key3):
-					merged[key3] = []
-				(merged[key3] as Array).append_array(bucket3[key3])
-		var first: Dictionary = species[kinds[0]]
-		for key4: Vector2i in merged.keys():
-			_add_batch("TreesFar_%d_%d_%d" % [g, key4.x, key4.y], merged[key4], first["levels"][1], first["ends"][0], group["until"], true, group["shadows"])
+	for group: Dictionary in far_groups:
+		var sp3: Dictionary = species[group["kind"]]
+		var bucket3: Dictionary = buckets[group["kind"]]
+		for key4: Vector2i in bucket3.keys():
+			_add_batch("TreesFar_%d_%d_%d" % [group["kind"], key4.x, key4.y], bucket3[key4], sp3["levels"][1], sp3["ends"][0], group["until"], true, shadows_off, TREE_FADE)
 
 
 ## One batch of instances, shown while the camera is between `from` and `to` metres from
 ## the batch (0 means no limit), cross-fading with whatever shows on the other side.
-func _add_batch(batch_name: String, list: Array, mesh: Mesh, from: float, to: float, tinted: bool, shadows: bool) -> void:
+## `first` optionally gives each instance's first custom value (which card it shows).
+func _add_batch(batch_name: String, list: Array, mesh: Mesh, from: float, to: float, tinted: bool, shadows: int, fade: float, first: Array = []) -> void:
 	var stride := 16 if tinted else 12
 	var buf := PackedFloat32Array()
 	buf.resize(list.size() * stride)
@@ -746,7 +737,7 @@ func _add_batch(batch_name: String, list: Array, mesh: Mesh, from: float, to: fl
 			# when it changes level.
 			var hash_a := sin(xf.origin.x * 12.9898 + xf.origin.z * 78.233) * 43758.5453
 			var hash_b := sin(xf.origin.x * 39.3468 + xf.origin.z * 11.135) * 24634.6345
-			buf[o + 12] = hash_b - floorf(hash_b)
+			buf[o + 12] = float(first[i]) if not first.is_empty() else hash_b - floorf(hash_b)
 			buf[o + 13] = hash_a - floorf(hash_a)
 			buf[o + 14] = 0.5
 			buf[o + 15] = 1.0
@@ -761,16 +752,17 @@ func _add_batch(batch_name: String, list: Array, mesh: Mesh, from: float, to: fl
 	mmi.multimesh = mm
 	mmi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	if not shadows:
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.cast_shadow = shadows as GeometryInstance3D.ShadowCastingSetting
 	if from > 0.0 or to > 0.0:
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		# A shadow-only stand-in has nothing to fade; it just switches.
+		if shadows != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		if from > 0.0:
 			mmi.visibility_range_begin = from
-			mmi.visibility_range_begin_margin = TREE_FADE
+			mmi.visibility_range_begin_margin = fade
 		if to > 0.0:
 			mmi.visibility_range_end = to
-			mmi.visibility_range_end_margin = TREE_FADE
+			mmi.visibility_range_end_margin = fade
 	add_child(mmi)
 
 
@@ -857,7 +849,7 @@ func _build_rocks() -> void:
 	for kind2 in 3:
 		var bucket2: Dictionary = buckets[kind2]
 		for key2: Vector2i in bucket2.keys():
-			_add_batch("Rocks_%d_%d_%d" % [kind2, key2.x, key2.y], bucket2[key2], meshes[kind2], 0.0, 0.0, false, true)
+			_add_batch("Rocks_%d_%d_%d" % [kind2, key2.x, key2.y], bucket2[key2], meshes[kind2], 0.0, 0.0, false, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0)
 
 
 # --------------------------------------------------------------------------- obstacles
