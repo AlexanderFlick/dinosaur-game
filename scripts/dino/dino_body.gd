@@ -73,6 +73,7 @@ var _last_y := 0.0
 var _vy := 0.0
 var _idle_clip := "idle"
 var _idle_left := 0.0
+var _jaw_open: Array = []
 
 
 func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) -> void:
@@ -678,8 +679,8 @@ func act(kind: String, lead: float = 0.0) -> void:
 				# Wound up in advance: time the clip so its blow lands when the game's does.
 				_start_shot(pick, clampf(strike / lead, 0.6, 2.4), 0.0, 0.12)
 			else:
-				# No warning: join the clip just before the blow.
-				_start_shot(pick, 1.25, maxf(strike - 0.12, 0.0), 0.08)
+				# No warning: join the clip a moment before the blow.
+				_start_shot(pick, 1.1, maxf(strike - 0.2, 0.0), 0.08)
 		"roar":
 			if not _shot.contains("attack"):
 				_start_shot("roar" if randf() < 0.6 else "roar_2", 1.0, 0.0, 0.25)
@@ -758,6 +759,7 @@ func _build_model(shadow_only: bool) -> void:
 		_mb["foot_" + side] = skeleton.find_bone("Leg_Base." + side)
 	bone = {"hips": _mb["base"], "head": _mb["head"], "jaw": _mb["jaw"], "neck1": _mb["neck1"], "neck2": _mb["neck2"]}
 
+	_jaw_open = _find_jaw_open()
 	_clip = ""
 	_shot = ""
 	_was_dead = false
@@ -895,13 +897,46 @@ func _animate_model(delta: float) -> void:
 
 
 ## Turns one bone about the model's own axes (through the bone's joint), on top of
-## whatever the clip put there.
+## whatever the clip put there. Only the bone's rotation is written: its place and size
+## stay exactly as the clip (or the model's rest pose) has them.
 func _turn_bone(idx: int, pitch_up: float, yaw_left: float = 0.0, roll_left: float = 0.0) -> void:
 	if idx < 0:
 		return
-	var g := skeleton.get_bone_global_pose(idx)
-	g.basis = Basis(Vector3.UP, yaw_left) * Basis(Vector3.RIGHT, -pitch_up) * Basis(Vector3.BACK, -roll_left) * g.basis
-	skeleton.set_bone_global_pose(idx, g)
+	var turned := Basis(Vector3.UP, yaw_left) * Basis(Vector3.RIGHT, -pitch_up) * Basis(Vector3.BACK, -roll_left) * skeleton.get_bone_global_pose(idx).basis.orthonormalized()
+	var parent := skeleton.get_bone_parent(idx)
+	if parent >= 0:
+		turned = skeleton.get_bone_global_pose(parent).basis.orthonormalized().inverse() * turned
+	skeleton.set_bone_pose_rotation(idx, turned.get_rotation_quaternion())
+
+
+## How the model itself opens its jaw: the jaw bone's place and rotation at the widest
+## moment of its roar. (The jaw bone does not sit on the jaw's hinge, so simply turning
+## it swings the whole jaw off the skull. The roar moves it the way the artist meant.)
+func _find_jaw_open() -> Array:
+	var jaw: int = _mb["jaw"]
+	if jaw < 0 or not _player.has_animation("roar"):
+		return []
+	var anim := _player.get_animation("roar")
+	var rot_track := -1
+	var pos_track := -1
+	for t in anim.get_track_count():
+		if String(anim.track_get_path(t)).ends_with(":" + skeleton.get_bone_name(jaw)):
+			if anim.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+				rot_track = t
+			elif anim.track_get_type(t) == Animation.TYPE_POSITION_3D:
+				pos_track = t
+	if rot_track < 0:
+		return []
+	var shut := skeleton.get_bone_rest(jaw).basis.get_rotation_quaternion()
+	var widest := 0.0
+	var at := 0.0
+	for k in anim.track_get_key_count(rot_track):
+		var angle := shut.angle_to(anim.track_get_key_value(rot_track, k))
+		if angle > widest:
+			widest = angle
+			at = anim.track_get_key_time(rot_track, k)
+	var place := skeleton.get_bone_rest(jaw).origin if pos_track < 0 else anim.position_track_interpolate(pos_track, at)
+	return [place, anim.rotation_track_interpolate(rot_track, at)]
 
 
 ## What the clips do not know: the slope underfoot, the lean into a turn, where the
@@ -923,6 +958,8 @@ func _pose_model(delta: float, alive: bool) -> void:
 			_turn_bone(_mb["shin_" + side], -crouch * 0.8)
 			_turn_bone(_mb["meta_" + side], crouch * 0.42)
 			_turn_bone(_mb["foot_" + side], -crouch * 0.12)
+		# (The hips are the one bone whose place is moved by hand. Every clip sets it
+		# afresh each frame, so nothing builds up.)
 		var base := skeleton.get_bone_global_pose(_mb["base"])
 		base.origin.y -= _feet_height() - before
 		skeleton.set_bone_global_pose(_mb["base"], base)
@@ -935,8 +972,12 @@ func _pose_model(delta: float, alive: bool) -> void:
 	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch, ly * 0.3)
 	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5, ly * 0.3)
 	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1, ly * 0.4, -bank * 0.4)
-	if _shot == "" and anim_bite > 0.02:
-		_turn_bone(_mb["jaw"], -minf(anim_bite, 1.0) * 0.55 * live)
+	if _shot == "" and anim_bite > 0.02 and alive and not _jaw_open.is_empty():
+		# A jaw the owner is holding open, between clips: part of the way to the roar's.
+		var jaw: int = _mb["jaw"]
+		var k := minf(anim_bite, 1.0) * 0.7
+		skeleton.set_bone_pose_position(jaw, skeleton.get_bone_pose_position(jaw).lerp(_jaw_open[0], k))
+		skeleton.set_bone_pose_rotation(jaw, skeleton.get_bone_pose_rotation(jaw).slerp(_jaw_open[1], k))
 	if hide_head and int(_mb["neck1"]) >= 0:
 		skeleton.set_bone_pose_scale(_mb["neck1"], Vector3(0.001, 0.001, 0.001))
 

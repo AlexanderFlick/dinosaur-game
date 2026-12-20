@@ -174,6 +174,13 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
   twins, in `<id>.json`) scale with them: the raptor's run clip covers 5 m/s at game
   size, so at the game's 16 m/s it plays three times as fast. That is the same leg
   cadence the generated raptor had.
+- The jaw bone (`Mouth`) starts at the back of the skull, not at the jaw's hinge, and
+  the clips open the jaw by moving it as well as turning it. Turning it by hand swings
+  the whole lower jaw off the head (Alex saw this at once; in stills it passed for an
+  open mouth). `_find_jaw_open()` takes the open pose from the roar clip instead.
+- Bones posed by hand get their rotation only (`_turn_bone`). Godot's importer drops
+  tracks that never leave the rest pose, so a place or size written by hand to such a
+  bone is never put back by the next clip.
 - `attack_5` twists to the side; the others bite forwards. Eating is two clips: head
   down for a mouthful (`eat_start`), head up to swallow (`eat`).
 - Not done yet: the other three theropods (could be new enemies); a first-person
