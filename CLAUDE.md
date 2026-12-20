@@ -23,7 +23,12 @@ project layout and where to tune things. Read it first.
 - Push straight to `main`. No feature branches. (His instruction: "always push to main".)
 - He plays from `C:\code\dinosaur-game` on Windows with Godot 4.7.2 (.NET build) through
   a desktop shortcut that re-imports the project when files change. After every push,
-  tell him to run `git pull origin main`.
+  pull for him when the session can reach his computer; he would rather not do it
+  himself. Ask for access to `C:\code\dinosaur-game` and for permission to delete
+  there (git needs it, or it stops halfway and leaves lock files), then in the device
+  shell run `git -c safe.directory=* pull --ff-only origin main` and check that
+  `git status` is clean. If his computer cannot be reached, tell him to run
+  `git pull origin main`.
 - Keep the project working on Godot 4.4 and newer. It has been tested on 4.6.3 and 4.7.2.
 - The GitHub repo is public. Only commit assets that are CC0 or made here. Never commit
   bought models or textures while it is public.
