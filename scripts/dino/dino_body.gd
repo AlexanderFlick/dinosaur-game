@@ -44,6 +44,15 @@ var look_yaw := 0.0
 var look_pitch := 0.0
 var phase := 0.0
 var hide_head := false
+## Resting: 0 standing, 1 sitting, 2 lying down. The owner sets it while the animal is
+## standing still; the body gets down and back up by itself (see rest_busy()).
+var anim_rest := 0
+
+## How long (s) a sniff and a call last on a generated body (a model uses its clips).
+const SNIFF_TIME := 1.7
+const CALL_TIME := 1.1
+## How fast (per second) a generated body sinks into a rest and rises out of it.
+const REST_RATE := 1.2
 
 var _time := 0.0
 var _turn_s := 0.0
@@ -74,6 +83,14 @@ var _vy := 0.0
 var _idle_clip := "idle"
 var _idle_left := 0.0
 var _jaw_open: Array = []
+# Resting on a model: the pose it is in (as anim_rest), and the clip taking it there.
+var _rest_pose := 0
+var _rest_move := ""
+var _rest_left := 0.0
+# Resting, sniffing and calling on a generated body.
+var _gen_rest := 0.0
+var _gen_sniff := 0.0
+var _gen_call := 0.0
 
 
 func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) -> void:
@@ -562,6 +579,21 @@ func animate(delta: float) -> void:
 	var breath := sin(_time * 1.6)
 	var idle := (1.0 - moving) * live
 
+	# Resting, sniffing, calling. A rest is a deeper fold of the stalking crouch (lying
+	# also lowers the head); anim_crouch is borrowed for this frame and put back below.
+	var rest_goal := float(anim_rest) if (absf(anim_speed) < 0.3 and anim_air < 0.5 and live > 0.5) else 0.0
+	_gen_rest = move_toward(_gen_rest, rest_goal, delta * (REST_RATE if rest_goal > 0.0 or absf(anim_speed) < 0.3 else 4.0))
+	var sit := clampf(_gen_rest, 0.0, 1.0)
+	var lie := clampf(_gen_rest - 1.0, 0.0, 1.0)
+	_gen_sniff = maxf(_gen_sniff - delta, 0.0)
+	_gen_call = maxf(_gen_call - delta, 0.0)
+	var sniff := clampf(minf((SNIFF_TIME - _gen_sniff) * 3.0, _gen_sniff * 3.0), 0.0, 1.0) if _gen_sniff > 0.0 else 0.0
+	var calling := clampf(minf((CALL_TIME - _gen_call) * 4.0, _gen_call * 3.0), 0.0, 1.0) if _gen_call > 0.0 else 0.0
+	var crouch_given := anim_crouch
+	var head_down_given := anim_head_down
+	anim_crouch = minf(maxf(anim_crouch, sit * 1.2) + lie * 0.25, 1.45)
+	anim_head_down = maxf(anim_head_down, maxf(sniff, lie * 0.45)) - calling * 0.4
+
 	# Root: bob with the stride, sink into a crouch, bank into turns.
 	var hip_rest: Vector3 = bone_local["hips"]
 	var bob := -cos(ph * 2.0) * float(spec["bob"]) * moving
@@ -585,7 +617,7 @@ func animate(delta: float) -> void:
 	_rot("neck1", -stretch - down * 0.95 + lp * 0.3 - sag - root_pitch * 0.3, ly * 0.3, 0.0)
 	_rot("neck2", -stretch * 0.55 - down * 0.55 + lp * 0.3 - sag * 0.5, ly * 0.3, 0.0)
 	_rot("head", stretch * 1.45 + down * 0.35 + lp * 0.4 + anim_bite * 0.2 - root_pitch * 0.4 + sin(ph * 2.0) * 0.02 * moving, ly * 0.4, -bank * 0.4)
-	_rot("jaw", -(anim_bite * 0.8 + anim_dead * 0.25 + maxf(breath, 0.0) * 0.03 * s01), 0.0, 0.0)
+	_rot("jaw", -(maxf(anim_bite, calling * 0.75) * 0.8 + anim_dead * 0.25 + maxf(breath, 0.0) * 0.03 * s01), 0.0, 0.0)
 	if hide_head:
 		skeleton.set_bone_pose_scale(int(bone["neck1"]), Vector3(0.001, 0.001, 0.001))
 
@@ -608,6 +640,8 @@ func animate(delta: float) -> void:
 	else:
 		_arm("L", ph + PI, s01 * moving, 1.0)
 		_arm("R", ph, s01 * moving, -1.0)
+	anim_crouch = crouch_given
+	anim_head_down = head_down_given
 
 
 func _leg(side_name: String, p: float, swing: float, s01: float) -> void:
@@ -658,15 +692,38 @@ func uses_model() -> bool:
 	return not model.is_empty()
 
 
+## True while the animal is sitting or lying, or still getting down or back up. An owner
+## that wants to move off sets anim_rest to 0 and waits for this to clear (it stays set
+## while the body is not being animated, so owners should not wait for ever).
+func rest_busy() -> bool:
+	if uses_model():
+		return _rest_pose != 0 or _rest_move != ""
+	return _gen_rest > 0.08
+
+
 ## Tells the body that something happened which a bought model has a clip for.
 ## `kind` is "attack", "roar" or "hit"; for an attack, `lead` is how many seconds from
-## now the blow lands (0 for right away). Generated bodies ignore this: their poses
-## come from the anim_* fields alone.
+## now the blow lands (0 for right away). Also "sniff" (head down to the ground for a
+## moment) and "call" (a short call with the head up), for an animal standing still.
+## Generated bodies ignore attack, roar and hit (their poses come from the anim_*
+## fields alone) and play sniff and call as a short pose of their own.
 func act(kind: String, lead: float = 0.0) -> void:
-	if not uses_model() or _was_dead:
+	if not uses_model():
+		if kind == "sniff":
+			_gen_sniff = SNIFF_TIME
+		elif kind == "call":
+			_gen_call = CALL_TIME
+		return
+	if _was_dead:
 		return
 	var clips: Dictionary = model["meta"]["clips"]
 	match kind:
+		"sniff":
+			if _shot == "" and not rest_busy():
+				_start_shot("eat_start", 1.0, 0.0, 0.3)
+		"call":
+			if _shot == "" and not rest_busy():
+				_start_shot("roar_2" if _player.has_animation("roar_2") else "roar", 1.2, 0.0, 0.25)
 		"attack":
 			# At a run there are attacks made in stride; otherwise one from a standstill.
 			var running := absf(anim_speed) > _band(clips, "trot", "run")
@@ -830,6 +887,7 @@ func _animate_model(delta: float) -> void:
 		_was_dead = false
 		_shot = ""
 		_clip = ""
+	_update_rest(delta, speed)
 
 	var rate := 1.0
 	if _shot != "":
@@ -846,7 +904,10 @@ func _animate_model(delta: float) -> void:
 		if anim_air > 0.5 or anim_pounce > 0.5:
 			want = "air_up" if _vy > 2.0 else ("air_down" if _vy < -2.5 else "air_flat")
 		elif speed < 0.3:
-			if anim_head_down > 0.6:
+			if _rest_pose != 0:
+				# Sitting or lying, or on the way down or up.
+				want = _rest_clip()
+			elif anim_head_down > 0.6:
 				# Feeding: down for a mouthful, then up to swallow, over and over.
 				_idle_left -= delta
 				if _idle_left <= 0.0 or (_clip != "eat" and _clip != "eat_start"):
@@ -894,6 +955,41 @@ func _animate_model(delta: float) -> void:
 	_player.speed_scale = rate
 	_player.advance(delta)
 	_pose_model(delta, true)
+
+
+## Sitting and lying on a model: down with the "_down" clip, then the resting loop, and
+## up with the "_up" clip before anything else. Moving off, leaving the ground or any
+## other clip (a flinch, an attack) ends a rest at once.
+func _update_rest(delta: float, speed: float) -> void:
+	if _shot != "" or speed >= 0.3 or anim_air > 0.5 or anim_pounce > 0.5:
+		_rest_pose = 0
+		_rest_move = ""
+		return
+	if _rest_move != "":
+		_rest_left -= delta
+		if _rest_left <= 0.15:
+			if _rest_move == "up":
+				_rest_pose = 0
+			_rest_move = ""
+		return
+	if anim_rest == _rest_pose:
+		return
+	if _rest_pose == 0:
+		_rest_pose = clampi(anim_rest, 1, 2)
+		_rest_move = "down"
+	else:
+		_rest_move = "up"
+	var clips: Dictionary = model["meta"]["clips"]
+	var c := _rest_clip()
+	_rest_left = float(clips[c]["length"]) if (clips.has(c) and _player.has_animation(c)) else 0.0
+
+
+## The clip for the rest the model is in: "sit", "sit_down", "lie_up" and so on.
+func _rest_clip() -> String:
+	var base := "sit" if _rest_pose == 1 else "lie"
+	if _rest_move == "":
+		return base
+	return base + "_" + _rest_move
 
 
 ## Turns one bone about the model's own axes (through the bone's joint), on top of
@@ -948,7 +1044,8 @@ func _pose_model(delta: float, alive: bool) -> void:
 	_look_yaw_s = lerpf(_look_yaw_s, clampf(look_yaw, -1.3, 1.3), 1.0 - exp(-6.0 * delta))
 	_look_pitch_s = lerpf(_look_pitch_s, clampf(look_pitch, -0.7, 0.7), 1.0 - exp(-6.0 * delta))
 	var bank := clampf(_turn_s * 0.11 * (0.35 + s01), -0.4, 0.4) * live
-	var crouch := anim_crouch * live
+	# (No stalking crouch on top of a sit or a lie: the clips fold the legs themselves.)
+	var crouch := anim_crouch * live * (0.0 if _rest_pose != 0 else 1.0)
 
 	# Stalking: fold the legs, then lower the body by however much that lifted the feet.
 	if crouch > 0.01:

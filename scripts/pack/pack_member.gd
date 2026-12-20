@@ -7,8 +7,78 @@ extends DinoAgent
 ## the player's leaps a beat later. The result reads like a shoal moving as one.
 ## Hunting: small prey is run down and cut off; big game is circled out of reach of the
 ## head, with a couple of members at a time leaping on to bite and dropping off again.
+##
+## Each raptor has a personality (Role) that it keeps all session. It decides where the
+## raptor runs in the shoal, how it fidgets in it (surging ahead, dropping back, swapping
+## sides), and what it does with itself when the player stands still: settling down,
+## sniffing about, wandering, play-chasing a packmate, keeping a lookout, or creeping
+## towards prey it has spotted. The whole pack watches a Tyrannosaurus and bunches up.
 
 enum Mode { FOLLOW, HUNT, LATCH, FEED, SCATTER }
+
+# ---------------------------------------------------------------- personalities
+## SHADOW sticks to the player's flank. FLANKER runs wide on one side. SCOUT ranges ahead
+## and keeps a lookout. STRAGGLER lags, then catches up in a burst. RESTLESS weaves,
+## darts and plays.
+enum Role { SHADOW, FLANKER, SCOUT, STRAGGLER, RESTLESS }
+## Which personality each raptor gets, by its place in the pack (1st, 2nd, ...).
+const ROLE_ORDER := [Role.SHADOW, Role.FLANKER, Role.FLANKER, Role.SCOUT, Role.STRAGGLER, Role.RESTLESS,
+	Role.SHADOW, Role.FLANKER, Role.SCOUT, Role.RESTLESS, Role.STRAGGLER, Role.FLANKER]
+## Running slot per personality (in Role order): metres ahead of the player, metres out
+## to the side, how far each of those two drifts back and forth, and how fast it drifts.
+const RUN_SLOT := [
+	[0.8, 2.6, 0.8, 0.4, 0.6],    # SHADOW
+	[1.5, 7.0, 2.5, 1.8, 0.5],    # FLANKER
+	[10.0, 3.0, 3.0, 5.0, 0.35],  # SCOUT
+	[-7.0, 3.5, 2.0, 1.5, 0.45],  # STRAGGLER
+	[2.0, 4.5, 3.5, 3.0, 1.1],    # RESTLESS
+]
+## Character per personality (in Role order), each 0 to 1: lazy (how soon it lies
+## down), curious (sniffing, wandering, noticing prey), playful, bold.
+const TRAITS := [
+	[0.6, 0.35, 0.3, 0.5],   # SHADOW
+	[0.5, 0.5, 0.45, 0.6],   # FLANKER
+	[0.15, 0.95, 0.3, 0.9],  # SCOUT
+	[0.9, 0.3, 0.2, 0.3],    # STRAGGLER
+	[0.05, 0.7, 0.95, 0.7],  # RESTLESS
+]
+## Chance (in Role order) that a raptor leaps when the player leaps (+0.15 for a pounce).
+const LEAP_CHANCE := [0.9, 0.65, 0.5, 0.45, 0.85]
+## Extra random lag (s, in Role order) before a raptor follows the player's leap.
+const LEAP_LAG := [0.05, 0.2, 0.15, 0.35, 0.08]
+
+# ---------------------------------------------------------------- pack life tuning
+## Below this player speed (m/s) the pack counts the player as standing still.
+const IDLE_SPEED := 1.2
+## Seconds of standing still before the pack starts doing its own thing.
+const IDLE_AFTER := 0.8
+## How far (m) from the player an idle raptor may wander (a scout twice as far).
+const IDLE_LEASH := 14.0
+## Walking pace (m/s) when ambling about.
+const WANDER_SPEED := 2.2
+## Running pace (m/s) of a play-chase.
+const PLAY_SPEED := 7.5
+## How near (m) a packmate must be to be picked for a play-chase.
+const PLAY_REACH := 20.0
+## Shortest gap (s) between two play-chases started by the same raptor.
+const PLAY_REST := 15.0
+## How far (m) a running raptor surges ahead of its slot now and then.
+const SURGE_AHEAD := 6.0
+## How far (m) a running raptor drops back now and then.
+const SURGE_BACK := 5.0
+## Longest wait (s) for a resting raptor to get up before it just goes.
+const GET_UP_WAIT := 2.4
+## How far (m) a raptor notices prey without being told (a scout 1.4 times as far).
+const PREY_NOTICE := 60.0
+## The pointer stops creeping this far (m) from the prey (prey take fright at 36 m).
+const POINT_STOP := 40.0
+## How far (m) the pointer creeps before it freezes and stares.
+const POINT_CREEP := 8.0
+## How much the pack closes up (spacing multiplier) while a Tyrannosaurus is near.
+const REX_BUNCH := 0.6
+
+## What an idle raptor is doing (see _idle).
+enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST }
 
 var manager: PackManager
 var index := 0
@@ -39,6 +109,40 @@ var _glance := Vector3.ZERO
 var _glance_in := 0.0
 var _regen_wait := 0.0
 
+## This raptor's personality (a Role), fixed when it joins.
+var role := 0
+var _lazy := 0.5
+var _curious := 0.5
+var _playful := 0.5
+var _bold := 0.5
+var _slot_ahead := 0.0
+var _slot_lateral := 0.0
+var _side := 1.0
+var _side_goal := 1.0
+var _surge := 0.0
+var _surge_goal := 0.0
+var _surge_in := 0.0
+var _bursting := false
+var _swap_in := 0.0
+# Idle life.
+var _idle_on := false
+var _act := Act.SETTLE
+var _act_left := 0.0
+var _act_goal := Vector3.ZERO
+var _anchor := Vector3.ZERO
+var _home := Vector3.ZERO
+var _rest := 0
+var _settle_after := 15.0
+var _wake_in := 0.0
+var _wait_up := 0.0
+var _mate: PackMember
+var _play_cd := 0.0
+var _point_from := Vector3.ZERO
+var _idle_crouch := 0.0
+# Awareness: what the head is turned to (prey or a Tyrannosaurus), if anything.
+var _watch: DinoAgent
+var _aware_in := 0.0
+
 
 func init_member(p_manager: PackManager, p_index: int) -> void:
 	manager = p_manager
@@ -48,6 +152,45 @@ func init_member(p_manager: PackManager, p_index: int) -> void:
 	_orbit = randf() * TAU
 	_orbit_dir = 1.0 if p_index % 2 == 0 else -1.0
 	_call_in = randf_range(4.0, 16.0)
+	# Personality, seeded from the raptor's place in the pack so it is the same raptor
+	# all session (it is kept even if the pack is renumbered after a death).
+	role = int(ROLE_ORDER[p_index % ROLE_ORDER.size()])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919 * (p_index + 1) + 17
+	var tr: Array = TRAITS[role]
+	_lazy = clampf(float(tr[0]) + rng.randf_range(-0.15, 0.15), 0.0, 1.0)
+	_curious = clampf(float(tr[1]) + rng.randf_range(-0.15, 0.15), 0.0, 1.0)
+	_playful = clampf(float(tr[2]) + rng.randf_range(-0.15, 0.15), 0.0, 1.0)
+	_bold = clampf(float(tr[3]) + rng.randf_range(-0.15, 0.15), 0.0, 1.0)
+	_settle_after = lerpf(40.0, 6.0, _lazy)
+	# Its running slot. Raptors sharing a personality and a side stack outwards and back.
+	_side = 1.0 if p_index % 2 == 0 else -1.0
+	_side_goal = _side
+	var twins := 0
+	for i in p_index:
+		if int(ROLE_ORDER[i % ROLE_ORDER.size()]) == role and i % 2 == p_index % 2:
+			twins += 1
+	var slot: Array = RUN_SLOT[role]
+	_slot_ahead = float(slot[0]) - float(twins) * 2.5 + rng.randf_range(-1.2, 1.2)
+	_slot_lateral = (float(slot[1]) + float(twins) * 2.4) * rng.randf_range(0.85, 1.2)
+	_surge_in = rng.randf_range(3.0, 10.0)
+	_swap_in = rng.randf_range(6.0, 14.0)
+	_aware_in = rng.randf_range(0.0, 1.0)
+
+
+## How bold this raptor is (0 to 1): the boldest points at prey.
+func boldness() -> float:
+	return _bold
+
+
+## Called by the manager when this raptor is first to spot a Tyrannosaurus.
+func alarm_call() -> void:
+	if not alive:
+		return
+	body.act("call")
+	_call_in = randf_range(5.0, 12.0)
+	if Game.audio != null:
+		Game.audio.play("chirp", global_position, -5.0, 0.75)
 
 
 func run_speed() -> float:
@@ -58,6 +201,7 @@ func run_speed() -> float:
 
 
 func set_target(t: DinoAgent) -> void:
+	_leave_idle(true)
 	if mode == Mode.LATCH:
 		_end_latch(false)
 	target = t
@@ -67,6 +211,7 @@ func set_target(t: DinoAgent) -> void:
 
 
 func feed_on(carcass: DinoAgent) -> void:
+	_leave_idle(true)
 	if mode == Mode.LATCH:
 		_end_latch(false)
 	target = carcass
@@ -78,6 +223,7 @@ func feed_on(carcass: DinoAgent) -> void:
 func scatter(from: Vector3, seconds: float) -> void:
 	if not alive or mode == Mode.LATCH:
 		return
+	_leave_idle(true)
 	_scatter_from = from
 	_scatter_time = seconds
 	mode = Mode.SCATTER
@@ -85,7 +231,7 @@ func scatter(from: Vector3, seconds: float) -> void:
 
 
 func queue_leap(delay: float, up: float, flat_speed: float, pounce: bool) -> void:
-	if not alive or mode == Mode.LATCH or mode == Mode.FEED:
+	if not alive or mode == Mode.LATCH or mode == Mode.FEED or _rest != 0 or body.rest_busy():
 		return
 	_leap_in = delay
 	_leap_up = up
@@ -133,9 +279,21 @@ func _physics_process(delta: float) -> void:
 	var want_head_down := 0.0
 	match mode:
 		Mode.FOLLOW:
-			desired = _follow(player, top)
-			if player.stalking:
-				want_crouch = 1.0
+			_aware_in -= delta
+			if _aware_in <= 0.0:
+				_update_awareness()
+			if manager.still_time > IDLE_AFTER and not player.stalking:
+				if not _idle_on:
+					_start_idle(player)
+				desired = _idle(player, top, delta)
+				want_crouch = _idle_crouch
+			else:
+				if _idle_on:
+					_leave_idle(false)
+				if not _getting_up(delta, player):
+					desired = _follow(player, top, delta)
+				if player.stalking:
+					want_crouch = 1.0
 		Mode.HUNT:
 			if target == null or not is_instance_valid(target) or not target.alive:
 				mode = Mode.FOLLOW
@@ -171,9 +329,11 @@ func _physics_process(delta: float) -> void:
 			if _scatter_time <= 0.0:
 				mode = Mode.HUNT if target != null else Mode.FOLLOW
 
-	desired += _separation() * 5.0
-	desired += veg.avoid(global_position, vel, radius) * 7.0
-	desired += bounds_push(global_position) * 10.0
+	if _rest == 0 and not body.rest_busy():
+		# (A raptor sitting or lying stays put: no shuffling about for neighbours.)
+		desired += _separation() * 5.0
+		desired += veg.avoid(global_position, vel, radius) * 7.0
+		desired += bounds_push(global_position) * 10.0
 	desired.y = 0.0
 	if want_crouch > 0.5:
 		top = minf(top, 4.5)
@@ -188,38 +348,43 @@ func _physics_process(delta: float) -> void:
 	_call_in -= delta
 	if _call_in <= 0.0:
 		_call_in = randf_range(7.0, 20.0)
+		# Standing about, a call can be seen as well as heard.
+		if _idle_on and _rest == 0 and speed < 0.5 and randf() < 0.5:
+			body.act("call")
 		if Game.audio != null:
 			Game.audio.play("chirp", global_position, -10.0, randf_range(0.9, 1.3))
 
 
-func _follow(player: RaptorPlayer, top: float) -> Vector3:
+func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 	var pv := Vector3(player.velocity.x, 0.0, player.velocity.z)
 	var ps := pv.length()
 	var head := player.heading()
 	var right := Vector3(-head.z, 0.0, head.x)
 	var t := manager.time
-	var n := maxi(manager.members.size(), 1)
-	var side := 1.0 if index % 2 == 0 else -1.0
-	var rank := float(index / 2)
-	var ranks := maxf(ceilf(n / 2.0) - 1.0, 1.0)
 	var moving := smoothstep(1.0, 6.0, ps)
+	_travel_quirks(delta, moving)
 
-	# Running formation: the first pair run level with the player's shoulders so they
-	# stay in view, later pairs fan out and trail. Slots drift so the pack weaves.
-	var ahead := lerpf(3.2, -4.0, rank / ranks)
-	var lateral := 2.4 + rank * 1.8
-	ahead += sin(t * 0.7 + _seed) * 1.7
-	lateral += sin(t * 0.53 + _seed * 1.7) * 0.8
-	ahead *= 1.0 + moving * 0.5
+	# Running formation: each personality has its own slot (shadows at the shoulder,
+	# flankers wide, scouts out in front, stragglers behind). Slots drift so the pack
+	# weaves, and each raptor now and then surges ahead, drops back or swaps sides.
+	var slot_def: Array = RUN_SLOT[role]
+	var rate := float(slot_def[4])
+	var ahead := _slot_ahead + sin(t * rate + _seed) * float(slot_def[2]) + _surge
+	var lateral := _slot_lateral + sin(t * rate * 0.76 + _seed * 1.7) * float(slot_def[3])
+	# Closer together at a walk, spread out at a run.
+	ahead *= lerpf(0.55, 1.2, moving)
+	lateral *= lerpf(0.7, 1.0, moving)
+	if manager.rex != null:
+		# A Tyrannosaurus about: close up round the player.
+		lateral *= REX_BUNCH
+		ahead = clampf(ahead * REX_BUNCH, -4.0, 4.0)
+	if absf(_side) < 0.7:
+		# Mid-swap: cross well in front of (or behind) the player, not through him.
+		ahead += signf(ahead if absf(ahead) > 0.1 else 1.0) * 4.0 * (1.0 - absf(_side) / 0.7)
 	if player.stalking:
 		lateral *= 0.75
 		ahead = minf(ahead, 0.5)
-	var slot := head * ahead + right * (lateral * side)
-
-	# Standing still: a loose ring around the player.
-	var ring_angle := TAU * float(index) / float(n) + _seed * 0.15 + t * 0.04
-	var ring := Vector3(cos(ring_angle), 0.0, sin(ring_angle)) * (3.2 + float(index % 3) * 1.3)
-	slot = ring.lerp(slot, moving)
+	var slot := head * ahead + right * (lateral * _side)
 
 	var goal := player.global_position + pv * 0.45 + slot
 	var to := goal - global_position
@@ -234,6 +399,337 @@ func _follow(player: RaptorPlayer, top: float) -> Vector3:
 	if dist > 25.0:
 		desired = to.normalized() * top * 1.2
 	return desired
+
+
+## The fidgets of a running raptor: surges ahead and drops back (a straggler lags, then
+## catches up in a burst), and side swaps for those not at the player's shoulder.
+func _travel_quirks(delta: float, moving: float) -> void:
+	_surge_in -= delta
+	if _surge_in <= 0.0:
+		if role == Role.STRAGGLER:
+			_bursting = not _bursting
+			_surge_goal = SURGE_AHEAD * 0.8 if _bursting else -SURGE_BACK * 1.4
+			_surge_in = randf_range(1.5, 2.5) if _bursting else randf_range(4.0, 7.0)
+		else:
+			var r := randf()
+			_surge_goal = 0.0
+			if r < 0.25 + _playful * 0.15:
+				_surge_goal = SURGE_AHEAD * randf_range(0.5, 1.0)
+			elif r < 0.45 + _playful * 0.15:
+				_surge_goal = -SURGE_BACK * randf_range(0.5, 1.0)
+			var span := 2.0 if role == Role.RESTLESS else 1.0
+			_surge_in = randf_range(5.0, 12.0) / span
+	if manager.rex != null or Game.player.stalking:
+		_surge_goal = 0.0
+	_surge = move_toward(_surge, _surge_goal * moving, delta * 3.0)
+	if role == Role.SCOUT or role == Role.RESTLESS or role == Role.STRAGGLER:
+		_swap_in -= delta
+		if _swap_in <= 0.0 and moving > 0.5:
+			_side_goal = -_side_goal
+			_swap_in = randf_range(5.0, 10.0) if role == Role.RESTLESS else randf_range(9.0, 18.0)
+	_side = move_toward(_side, _side_goal, delta * 0.5)
+
+
+# --------------------------------------------------------------------------- idle life
+
+## The player has stopped: pick a spot of its own near him (by personality) and go there.
+func _start_idle(player: RaptorPlayer) -> void:
+	_idle_on = true
+	_anchor = player.global_position
+	_rest = 0
+	_mate = null
+	if role == Role.SCOUT and manager.rex == null:
+		_set_act(Act.POST, 12.0)
+		_home = _pick_lookout(player)
+	else:
+		_set_act(Act.SETTLE, 10.0)
+		_home = _pick_home(player)
+	_act_goal = _home
+
+
+## The player is off again (or an order came): stand up and get going. Lazy raptors are
+## a beat slower to react; `urgent` skips that.
+func _leave_idle(urgent: bool) -> void:
+	if not _idle_on:
+		return
+	_idle_on = false
+	_rest = 0
+	_mate = null
+	_idle_crouch = 0.0
+	_wait_up = 0.0
+	_wake_in = 0.0 if urgent else randf_range(0.0, 0.15 + _lazy * 0.6)
+
+
+## While getting up (or a beat late to react), hold still; never for longer than
+## GET_UP_WAIT, and not at all once the player is getting far away.
+func _getting_up(delta: float, player: RaptorPlayer) -> bool:
+	if _wake_in <= 0.0 and not body.rest_busy():
+		return false
+	_wake_in -= delta
+	_wait_up += delta
+	if _wait_up > GET_UP_WAIT or global_position.distance_to(player.global_position) > 25.0:
+		_wake_in = 0.0
+		return false
+	return true
+
+
+func _set_act(a: Act, seconds: float) -> void:
+	_act = a
+	_act_left = seconds
+
+
+## A spot near the player, by personality: shadows at his side, flankers further out,
+## stragglers behind, restless ones anywhere. Never an even ring.
+func _pick_home(player: RaptorPlayer) -> Vector3:
+	var head := player.heading()
+	var right := Vector3(-head.z, 0.0, head.x)
+	var r := 5.0
+	var ang := 1.5
+	match role:
+		Role.SHADOW:
+			r = randf_range(2.8, 3.8)
+			ang = randf_range(0.8, 1.9)
+		Role.FLANKER:
+			r = randf_range(5.0, 8.5)
+			ang = randf_range(0.5, 2.4)
+		Role.STRAGGLER:
+			r = randf_range(6.0, 9.0)
+			ang = randf_range(2.2, 3.0)
+		_:
+			r = randf_range(4.0, 7.5)
+			ang = randf_range(0.0, PI)
+	if manager.rex != null:
+		r *= REX_BUNCH
+	var dir := head * cos(ang) + right * (sin(ang) * signf(_side if absf(_side) > 0.01 else 1.0))
+	return player.global_position + dir * r
+
+
+## A scout's lookout: the highest of a few spots out in front.
+func _pick_lookout(player: RaptorPlayer) -> Vector3:
+	var head := player.heading()
+	var best := player.global_position + head * 15.0
+	var best_h := -INF
+	for i in 5:
+		var a := randf_range(-1.3, 1.3)
+		var dir := head.rotated(Vector3.UP, a)
+		var p := player.global_position + dir * randf_range(13.0, 20.0)
+		var h := terrain.height_at(p.x, p.z)
+		if h > best_h:
+			best_h = h
+			best = p
+	return best
+
+
+## One tick of idle life. Returns the wanted velocity and sets _idle_crouch.
+func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
+	_idle_crouch = 0.0
+	var pp := player.global_position
+	var to_p := pp - global_position
+	to_p.y = 0.0
+	var dp := to_p.length()
+	if dp > 130.0:
+		_teleport_behind(player)
+		return Vector3.ZERO
+	# The player has shuffled off a fair way: find a new spot near him.
+	if Vector2(_anchor.x - pp.x, _anchor.z - pp.z).length() > 7.0:
+		_start_idle(player)
+	# Told to get up: let it finish standing before walking off (within reason).
+	if _rest == 0 and body.rest_busy() and _wait_up < GET_UP_WAIT and dp < 25.0:
+		_wait_up += delta
+		return Vector3.ZERO
+	# A Tyrannosaurus about: stand up, close in and watch it.
+	if manager.rex != null and _act != Act.LOOK and _act != Act.SETTLE:
+		_rest = 0
+		_set_act(Act.SETTLE, 8.0)
+		_home = _pick_home(player)
+		_act_goal = _home
+	# Never drift off: back towards the player at a trot.
+	var leash := IDLE_LEASH * (2.0 if role == Role.SCOUT else 1.0)
+	if dp > leash + 8.0 and _act != Act.POST:
+		_rest = 0
+		if _act == Act.CHASE or _act == Act.EVADE or _act == Act.WANDER:
+			_set_act(Act.SETTLE, 10.0)
+			_act_goal = _home
+		if _act != Act.SETTLE:
+			return to_p.normalized() * minf(top, 4.0 + dp * 0.3)
+	_act_left -= delta
+	_play_cd -= delta
+	match _act:
+		Act.SETTLE, Act.POST, Act.WANDER:
+			var d := _act_goal - global_position
+			d.y = 0.0
+			if d.length() < 1.3 or _act_left <= 0.0:
+				if _act == Act.POST:
+					_set_act(Act.LOOK, randf_range(6.0, 12.0))
+				elif _act == Act.WANDER and randf() < 0.3 + _curious * 0.5:
+					_start_sniff()
+				elif _act == Act.SETTLE and randf() < 0.5:
+					# Just arrived: a look round first.
+					_set_act(Act.LOOK, randf_range(1.0, 3.0))
+				else:
+					_pick_act()
+				return Vector3.ZERO
+			var pace := WANDER_SPEED if _act == Act.WANDER else clampf(d.length() * 0.8, WANDER_SPEED, 7.0)
+			return d.normalized() * pace
+		Act.LOOK, Act.SNIFF:
+			if _act_left <= 0.0:
+				_pick_act()
+		Act.REST:
+			if _act_left <= 0.0:
+				# Now and then get up for a look round; otherwise stay down.
+				if randf() < 0.2 + (1.0 - _lazy) * 0.3:
+					_rest = 0
+					_set_act(Act.LOOK, randf_range(3.0, 6.0))
+				else:
+					_act_left = randf_range(8.0, 16.0)
+		Act.CHASE:
+			if _mate == null or not is_instance_valid(_mate) or not _mate.alive or _act_left <= 0.0:
+				_back_home()
+				return Vector3.ZERO
+			var d2 := _mate.global_position - global_position
+			d2.y = 0.0
+			if d2.length() < 2.6 and grounded:
+				# Caught: a mock pounce, and that is the end of it.
+				jump(4.5, 1.0)
+				_pounce_pose = 0.8
+				_mate.end_play()
+				_back_home()
+				return forward() * speed
+			return d2.normalized() * PLAY_SPEED
+		Act.EVADE:
+			if _mate == null or not is_instance_valid(_mate) or _act_left <= 0.0:
+				_back_home()
+				return Vector3.ZERO
+			var away := global_position - _mate.global_position
+			away.y = 0.0
+			var side := Vector3(-away.z, 0.0, away.x).normalized() * sin(manager.time * 2.3 + _seed) * 0.6
+			# Dodge round the player rather than away from him.
+			var flee := away.normalized() + side + to_p.normalized() * clampf((dp - 6.0) / 6.0, 0.0, 1.5)
+			return flee.normalized() * PLAY_SPEED * 0.85
+		Act.POINT:
+			var prey := manager.seen_prey
+			if prey == null or not is_instance_valid(prey) or not prey.alive or manager.pointer != self or _act_left <= 0.0:
+				_set_act(Act.LOOK, randf_range(2.0, 4.0))
+				return Vector3.ZERO
+			_idle_crouch = 1.0
+			var tp := prey.global_position - global_position
+			tp.y = 0.0
+			var crept := Vector2(global_position.x - _point_from.x, global_position.z - _point_from.z).length()
+			if tp.length() > POINT_STOP and crept < POINT_CREEP and dp < leash:
+				return tp.normalized() * 1.6
+	return Vector3.ZERO
+
+
+## Choose the next thing to do, weighted by personality.
+func _pick_act() -> void:
+	_rest = 0
+	if manager.rex != null:
+		_set_act(Act.LOOK, randf_range(2.0, 4.0))
+		return
+	var still := manager.still_time
+	var w_look := 3.0
+	var w_wander := 1.0 + 2.0 * _curious
+	var w_sniff := 1.0 + 2.5 * _curious
+	var w_rest := 6.0 * _lazy if still > _settle_after else 0.0
+	var mate: PackMember = _find_mate() if (_playful > 0.4 and _play_cd <= 0.0) else null
+	var w_play := 3.0 * _playful if mate != null else 0.0
+	var prey := manager.seen_prey
+	var w_point := 8.0 if (manager.pointer == self and prey != null and prey.global_position.distance_to(global_position) > POINT_STOP + 2.0) else 0.0
+	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point)
+	if roll < w_point:
+		_point_from = global_position
+		_set_act(Act.POINT, randf_range(6.0, 10.0))
+		return
+	roll -= w_point
+	if roll < w_rest:
+		# The laziest lie flat; the others sit.
+		_rest = 2 if (_lazy > 0.6 and randf() < 0.6) else 1
+		_wait_up = 0.0
+		_set_act(Act.REST, randf_range(10.0, 20.0))
+		return
+	roll -= w_rest
+	if roll < w_play:
+		_play_cd = PLAY_REST * randf_range(0.8, 1.6)
+		_mate = mate
+		mate.start_evade(self)
+		_set_act(Act.CHASE, randf_range(2.5, 4.0))
+		return
+	roll -= w_play
+	if roll < w_sniff:
+		_start_sniff()
+		return
+	roll -= w_sniff
+	if roll < w_wander:
+		# A few steps somewhere round its own spot (shadows keep close to it).
+		var a := randf() * TAU
+		var goal := _home + Vector3(cos(a), 0.0, sin(a)) * randf_range(1.5, 3.0 if role == Role.SHADOW else 6.0)
+		# Keep it within the leash: pull the goal back towards the player.
+		var pp := Game.player.global_position
+		var off := goal - pp
+		off.y = 0.0
+		var leash := IDLE_LEASH * (2.0 if role == Role.SCOUT else 1.0)
+		if off.length() > leash:
+			goal = pp + off.normalized() * leash * 0.8
+		_act_goal = goal
+		_set_act(Act.WANDER, 6.0)
+		return
+	_set_act(Act.LOOK, randf_range(2.5, 6.0) * (1.6 if role == Role.SCOUT else 1.0))
+
+
+func _start_sniff() -> void:
+	body.act("sniff")
+	_set_act(Act.SNIFF, randf_range(1.8, 3.0))
+
+
+## A playful packmate nearby that is up and doing nothing much.
+func _find_mate() -> PackMember:
+	for m in manager.members:
+		if m == self or not m.alive or not m.is_free_to_play():
+			continue
+		if m.global_position.distance_squared_to(global_position) < PLAY_REACH * PLAY_REACH:
+			return m
+	return null
+
+
+func is_free_to_play() -> bool:
+	return _idle_on and mode == Mode.FOLLOW and _rest == 0 and not body.rest_busy() \
+		and (_act == Act.LOOK or _act == Act.WANDER or _act == Act.SNIFF)
+
+
+## A packmate has started a play-chase with this raptor: dodge it for a few seconds.
+func start_evade(chaser: PackMember) -> void:
+	_mate = chaser
+	_set_act(Act.EVADE, randf_range(2.5, 4.0))
+
+
+func end_play() -> void:
+	if _act == Act.EVADE:
+		_back_home()
+
+
+## Play over: trot back to its own spot near the player.
+func _back_home() -> void:
+	_mate = null
+	_set_act(Act.SETTLE, 10.0)
+	_act_goal = _home
+
+
+## What catches this raptor's eye by itself: a Tyrannosaurus first, then prey (the more
+## curious, the likelier). Re-thought every second or two so heads do not flick about.
+func _update_awareness() -> void:
+	_aware_in = randf_range(1.0, 2.5)
+	_watch = null
+	var rex := manager.rex
+	if rex != null and is_instance_valid(rex) and rex.global_position.distance_to(global_position) < PackManager.REX_RANGE * 1.2:
+		_watch = rex
+		_aware_in = randf_range(0.4, 0.8)
+		return
+	var prey := manager.seen_prey
+	if prey == null or not is_instance_valid(prey):
+		return
+	var reach := PREY_NOTICE * (1.4 if role == Role.SCOUT else 1.0)
+	if prey.global_position.distance_to(global_position) < reach and randf() < 0.25 + _curious * 0.65:
+		_watch = prey
 
 
 func _teleport_behind(player: RaptorPlayer) -> void:
@@ -423,20 +919,49 @@ func _animate_extra(delta: float) -> void:
 	body.anim_crouch = _crouch
 	body.anim_head_down = _head_down
 	body.anim_pounce = move_toward(body.anim_pounce, _pounce_pose, delta * 7.0)
+	body.anim_rest = _rest if alive else 0
 	body.run_speed = run_speed()
 	if not alive:
 		return
 	if mode == Mode.HUNT and target != null and is_instance_valid(target):
 		look_at_point(target.centre())
-	elif speed > 6.0:
+		return
+	if mode == Mode.FOLLOW and _idle_on and _act == Act.SNIFF:
 		look_ahead()
-	else:
-		# At rest: watch the player, with the odd glance elsewhere.
-		_glance_in -= delta
-		if _glance_in <= 0.0:
-			_glance_in = randf_range(1.5, 4.5)
-			if randf() < 0.5 and Game.player != null:
-				_glance = Game.player.global_position + Vector3.UP * 1.2
-			else:
-				_glance = global_position + Vector3(randf_range(-10.0, 10.0), randf_range(0.5, 2.5), randf_range(-10.0, 10.0))
-		look_at_point(_glance)
+		return
+	if mode == Mode.FOLLOW and _idle_on and _act == Act.POINT and manager.seen_prey != null and is_instance_valid(manager.seen_prey):
+		look_at_point(manager.seen_prey.centre())
+		return
+	if mode == Mode.FOLLOW and _idle_on and (_act == Act.CHASE or _act == Act.EVADE) and _mate != null and is_instance_valid(_mate):
+		look_at_point(_mate.centre())
+		return
+	if mode == Mode.FOLLOW and _watch != null and is_instance_valid(_watch) and _watch.alive:
+		# Something caught its eye: prey, or the Tyrannosaurus.
+		look_at_point(_watch.centre())
+		return
+	if speed > 6.0:
+		look_ahead()
+		return
+	# At rest: glances of its own. Shadows keep an eye on the player; the others mostly
+	# look out, at the country or at whatever animals are about.
+	_glance_in -= delta
+	if _glance_in <= 0.0:
+		_glance_in = randf_range(1.5, 4.5) * (1.6 if _rest != 0 else 1.0)
+		var r := randf()
+		var at_player := 0.45 if role == Role.SHADOW else 0.15
+		var player := Game.player
+		var prey := manager.seen_prey
+		if r < at_player and player != null:
+			_glance = player.global_position + Vector3.UP * 1.2
+		elif r < at_player + 0.25 and prey != null and is_instance_valid(prey):
+			_glance = prey.centre()
+		elif player != null and r < 0.75:
+			# Out across the country, away from the player.
+			var out := global_position - player.global_position
+			out.y = 0.0
+			out = out.normalized() if out.length_squared() > 0.01 else forward()
+			out = out.rotated(Vector3.UP, randf_range(-0.9, 0.9))
+			_glance = global_position + out * randf_range(20.0, 45.0) + Vector3.UP * randf_range(0.5, 4.0)
+		else:
+			_glance = global_position + Vector3(randf_range(-10.0, 10.0), randf_range(0.5, 2.5), randf_range(-10.0, 10.0))
+	look_at_point(_glance)

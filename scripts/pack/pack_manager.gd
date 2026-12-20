@@ -3,12 +3,29 @@ extends Node3D
 ## Owns the player's pack: spawning, the shared hunt target, attack turns, the Rally Roar
 ## frenzy and bringing in replacements for raptors that were killed.
 
+## How often (s) the pack looks round for prey and danger.
+const SCAN_EVERY := 0.4
+## How far (m) from the player the pack keeps an eye on prey.
+const PREY_RANGE := 100.0
+## Within this distance (m) of the player a Tyrannosaurus puts the pack on edge.
+const REX_RANGE := 90.0
+
 var members: Array[PackMember] = []
 var focus: DinoAgent
 var frenzy := 0.0
 var time := 0.0
 var terrain: Terrain
 var veg: Vegetation
+## How long (s) the player has been standing still (below PackMember.IDLE_SPEED).
+var still_time := 0.0
+## The nearest prey animal the pack has noticed by itself, or null.
+var seen_prey: DinoAgent
+## A Tyrannosaurus close to the player, or null.
+var rex: DinoAgent
+## The raptor that creeps towards seen_prey and points at it while the player stands.
+var pointer: PackMember
+
+var _scan_in := 0.0
 
 var _tokens: Array[PackMember] = []
 var _recruit_in := 0.0
@@ -130,8 +147,10 @@ func rally(seconds: float) -> void:
 	for m in members:
 		if m.alive and m.mode == PackMember.Mode.SCATTER:
 			m.mode = PackMember.Mode.FOLLOW
-		if m.alive and Game.audio != null and randf() < 0.6:
-			Game.audio.play("chirp", m.global_position, -4.0, randf_range(0.8, 1.1))
+		if m.alive and randf() < 0.6:
+			m.body.act("call")
+			if Game.audio != null:
+				Game.audio.play("chirp", m.global_position, -4.0, randf_range(0.8, 1.1))
 
 
 func scatter(from: Vector3, seconds: float) -> void:
@@ -163,20 +182,39 @@ func on_member_died(m: PackMember) -> void:
 
 
 func _on_player_leaped(kind: String, direction: Vector3, power: float) -> void:
+	# Not everyone leaps with the player: each raptor has its own odds and its own lag
+	# (PackMember.LEAP_CHANCE, LEAP_LAG), and the nearest one always goes so the leap is
+	# answered. Heights differ a little from raptor to raptor.
 	var player := Game.player
+	var nearest: PackMember = null
+	var nearest_d := INF
+	var any := false
 	for m in members:
 		if not m.alive:
 			continue
 		var d := m.global_position.distance_to(player.global_position)
 		if d > 32.0:
 			continue
-		var delay := 0.04 + d * 0.016 + randf() * 0.12
-		if kind == "pounce":
-			var launch := lerpf(13.0, 19.0, power)
-			var flat := Vector2(direction.x, direction.z).length()
-			m.queue_leap(delay, maxf(direction.y, 0.25) * launch * 0.95, launch * flat, true)
-		else:
-			m.queue_leap(delay, 7.6 + 2.6 * minf(power, 1.0), m.speed + 1.5, false)
+		if d < nearest_d:
+			nearest_d = d
+			nearest = m
+		var chance := float(PackMember.LEAP_CHANCE[m.role]) + (0.15 if kind == "pounce" else 0.0)
+		if randf() < chance:
+			any = true
+			_leap_member(m, d, kind, direction, power)
+	if not any and nearest != null:
+		_leap_member(nearest, nearest_d, kind, direction, power)
+
+
+func _leap_member(m: PackMember, d: float, kind: String, direction: Vector3, power: float) -> void:
+	var delay := 0.04 + d * 0.016 + randf() * (0.12 + float(PackMember.LEAP_LAG[m.role]))
+	var lift := randf_range(0.88, 1.08)
+	if kind == "pounce":
+		var launch := lerpf(13.0, 19.0, power)
+		var flat := Vector2(direction.x, direction.z).length()
+		m.queue_leap(delay, maxf(direction.y, 0.25) * launch * 0.95 * lift, launch * flat, true)
+	else:
+		m.queue_leap(delay, (7.6 + 2.6 * minf(power, 1.0)) * lift, m.speed + 1.5, false)
 
 
 func _on_player_struck(t: DinoAgent, _kind: String, _damage: float) -> void:
@@ -214,6 +252,14 @@ func _physics_process(delta: float) -> void:
 	var player := Game.player
 	if player == null:
 		return
+	if player.horizontal_speed() < PackMember.IDLE_SPEED and player.alive:
+		still_time += delta
+	else:
+		still_time = 0.0
+	_scan_in -= delta
+	if _scan_in <= 0.0:
+		_scan_in = SCAN_EVERY
+		_scan(player)
 	if focus != null:
 		if not is_instance_valid(focus):
 			recall()
@@ -234,3 +280,64 @@ func _physics_process(delta: float) -> void:
 			_spawn(members.size(), p)
 			if Game.hud != null:
 				Game.hud.toast("A new raptor joins the pack")
+
+
+## Looks round for prey and for a Tyrannosaurus, for the pack's own awareness (heads
+## turning, the pointer, bunching up). Cheap: a few times a second, one pass over the
+## wildlife list.
+func _scan(player: RaptorPlayer) -> void:
+	var prey: DinoAgent = null
+	var prey_d := PREY_RANGE
+	var big: DinoAgent = null
+	var big_d := REX_RANGE
+	if Game.wildlife != null:
+		var pp := player.global_position
+		for a in Game.wildlife.agents:
+			if not is_instance_valid(a) or not a.alive or not (a is WildDino):
+				continue
+			var w := a as WildDino
+			var d := w.global_position.distance_to(pp)
+			if w.kind == "apex":
+				if d < big_d:
+					big_d = d
+					big = w
+			elif w.kind == "prey" and d < prey_d:
+				prey_d = d
+				prey = w
+	if big != null and rex == null:
+		# Somebody spots it first and calls the alarm; the rest turn to look.
+		var caller := _closest_member(big.global_position)
+		if caller != null:
+			caller.alarm_call()
+	rex = big
+	seen_prey = prey
+	if seen_prey == null or focus != null:
+		pointer = null
+	elif pointer == null or not is_instance_valid(pointer) or not pointer.alive:
+		pointer = _pick_pointer()
+
+
+func _closest_member(p: Vector3) -> PackMember:
+	var best: PackMember = null
+	var best_d := INF
+	for m in members:
+		if m.alive:
+			var d := m.global_position.distance_squared_to(p)
+			if d < best_d:
+				best_d = d
+				best = m
+	return best
+
+
+## The boldest raptor (a scout if there is one) gets to point at prey.
+func _pick_pointer() -> PackMember:
+	var best: PackMember = null
+	var best_score := -1.0
+	for m in members:
+		if not m.alive:
+			continue
+		var score := m.boldness() + (1.0 if m.role == PackMember.Role.SCOUT else 0.0)
+		if score > best_score:
+			best_score = score
+			best = m
+	return best
