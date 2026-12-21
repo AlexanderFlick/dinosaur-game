@@ -6,6 +6,10 @@ extends DinoAgent
 ##   apex     roams the map and hunts the pack; telegraphed bite and tail sweep
 
 enum State { GRAZE, ALERT, FLEE, THREAT, CHARGE, RECOVER, ROAM, HUNT, WINDUP }
+## What the animal is doing about being shot at (the hunter's rifle). The lab's rules
+## decide it (gun/data/animals.json, gun/src/Enemies/Animals.cs, whose Doing this mirrors)
+## and call react_set; the code under "reactions to gunfire" below carries it out.
+enum React { NONE, FLINCH, DUCK, COVER, SCATTER, FLEE, STAGGER }
 
 var manager: Wildlife
 var kind := "prey"
@@ -38,6 +42,9 @@ var _last_phase := 0.0
 var _hinted := false
 var _skip := 0
 var _noticed := false
+var react := React.NONE
+var _react_dir := Vector3.ZERO
+var _react_speed := 0.0
 
 
 func init_wild(p_manager: Wildlife, p_kind: String, p_home: Vector3, p_herd: int) -> void:
@@ -95,13 +102,19 @@ func _physics_process(delta: float) -> void:
 	var turn := float(spec["turn"])
 	var accel := float(spec["accel"])
 	var want_head_down := 0.0
-	match kind:
-		"prey":
-			desired = _prey(delta)
-		"charger":
-			desired = _charger(delta)
-		_:
-			desired = _apex(delta)
+	if _react_holds():
+		desired = _react_move()
+	else:
+		match kind:
+			"prey":
+				desired = _prey(delta)
+			"charger":
+				desired = _charger(delta)
+			_:
+				desired = _apex(delta)
+	if react == React.SCATTER:
+		# The leap aside: carried sideways without turning, as a shove is.
+		knock = _react_dir * _react_speed
 	if state == State.GRAZE and speed < 0.3 and sin(_t * 0.4 + _seed) > 0.2:
 		want_head_down = 1.0
 	_head_down = move_toward(_head_down, want_head_down, delta * 1.5)
@@ -402,6 +415,123 @@ func _roar() -> void:
 		Game.pack.scatter(global_position, 1.6)
 
 
+# --------------------------------------------------------------------------- reactions to gunfire
+
+## A reaction begins, or (NONE) the last one is over. `dir` is which way to leap for a
+## scatter, `speed` how fast (for a flee, a share of its running speed), and `seconds`
+## how long a flinch or a stagger lasts. Called by the gun (Animals.cs) when the lab's
+## rules have decided; nothing calls it when you are a raptor.
+func react_set(mode: int, dir: Vector3, _goal: Vector3, speed: float, seconds: float) -> void:
+	if not alive:
+		return
+	var was := react
+	react = mode as React
+	_react_dir = dir
+	_react_speed = speed
+	match react:
+		React.NONE:
+			if was == React.SCATTER:
+				knock *= 0.4
+			if kind == "prey":
+				# Prey that has leapt or cowered does not go back to grazing: the herd runs.
+				if was == React.SCATTER or was == React.DUCK or was == React.COVER:
+					manager.alarm(herd_id)
+					_enter(State.FLEE)
+			elif was == React.FLEE:
+				# It ran until its nerve came back. It settles where it stopped.
+				_provoked = 0.0
+				home = global_position
+				_enter(State.ROAM if kind == "apex" else State.GRAZE)
+		React.FLINCH:
+			body.anim_flinch = 1.0
+			body.act("hit")
+			_notice_shooter()
+		React.DUCK, React.COVER:
+			_cancel_attack()
+			_notice_shooter()
+		React.SCATTER:
+			_cancel_attack()
+			if int(spec["size_class"]) == 0:
+				jump(3.0)
+			if kind == "prey":
+				manager.alarm(herd_id)
+		React.FLEE:
+			_cancel_attack()
+			if kind == "prey":
+				manager.alarm(herd_id)
+				if state != State.FLEE:
+					_enter(State.FLEE)
+		React.STAGGER:
+			_cancel_attack()
+			stun = maxf(stun, seconds)
+			body.anim_flinch = 1.0
+			body.act("hit")
+
+
+## True while it is winding up an attack (a hit now may cancel it: animals.json painChance).
+func react_winding() -> bool:
+	return alive and state == State.WINDUP
+
+
+## A hit broke its windup: the attack does not land.
+func react_interrupt() -> void:
+	_cancel_attack()
+	body.anim_flinch = 1.0
+	body.act("hit")
+
+
+## Whether the reaction, not the animal's own AI, decides where it goes this tick. A leap
+## aside is a shove on top of whatever it was doing, and fleeing prey flee as prey do.
+func _react_holds() -> bool:
+	match react:
+		React.NONE, React.SCATTER:
+			return false
+		React.FLEE:
+			return kind != "prey"
+	return true
+
+
+func _react_move() -> Vector3:
+	if react != React.FLEE:
+		return Vector3.ZERO  # a flinch, a cower, a stagger: it stops dead
+	var shooter := Game.player
+	var away := forward()
+	if shooter != null:
+		away = global_position - shooter.global_position
+		away.y = 0.0
+		away = away.normalized() if away.length_squared() > 0.01 else forward()
+	return away * float(spec["run"]) * _react_speed
+
+
+## A shot made it start: it knows where you are now.
+func _notice_shooter() -> void:
+	var shooter: Node3D = Game.player
+	if shooter == null:
+		return
+	match kind:
+		"prey":
+			if state == State.GRAZE:
+				victim = shooter
+				_enter(State.ALERT)
+		"charger":
+			_provoked = 12.0
+			if state == State.GRAZE:
+				victim = shooter
+				_enter(State.THREAT)
+		_:
+			_provoked = 12.0
+
+
+## Stops an attack that has not landed: a windup is dropped, a charge pulls up.
+func _cancel_attack() -> void:
+	if state == State.WINDUP:
+		_windup = 0.0
+		attack_cd = maxf(attack_cd, float(spec["attack_cd"]) * 0.5)
+		_enter(State.HUNT if kind == "apex" else State.THREAT)
+	elif state == State.CHARGE:
+		_enter(State.RECOVER)
+
+
 # --------------------------------------------------------------------------- attacks
 
 func _start_windup(attack: String, seconds: float) -> void:
@@ -559,7 +689,8 @@ func _animate_extra(delta: float) -> void:
 		body.look_pitch = 0.5
 	body.anim_lunge = _lunge
 	body.anim_head_down = _head_down if state == State.GRAZE else (0.45 if (state == State.CHARGE or state == State.THREAT) else 0.0)
-	body.anim_crouch = move_toward(body.anim_crouch, 0.35 if winding else 0.0, delta * 4.0)
+	var cower := react == React.DUCK or react == React.COVER
+	body.anim_crouch = move_toward(body.anim_crouch, 0.9 if cower else (0.35 if winding else 0.0), delta * (7.0 if cower else 4.0))
 	if not alive:
 		return
 	if victim != null and is_instance_valid(victim) and state != State.GRAZE and state != State.ROAM and state != State.FLEE:

@@ -124,15 +124,34 @@ it in the menu under Settings, "Play as" (the hunt starts again), or start with
   their body plan (a chain of capsules down the spine and legs, and the head where it is
   this frame). The head takes double damage, legs and tail three quarters. A Triceratops
   still shrugs off most of what hits it from the front.
-- **You** have 100 health, walk at 5.6 m/s and sprint at 8.6, far slower than anything
-  that wants to eat you. You have no body or shadow of your own yet, only the arms.
+- **Animals react to being shot at**, by the lab's rules for its enemies. Every shot that
+  passes close to an animal is a near miss; near misses, hits and its own kind dying
+  nearby wear down its nerve, and what it does depends on how close the shot was and how
+  rattled it already is. A Gallimimus starts at a shot going by, leaps aside from a close
+  one, and the herd runs. A Triceratops turns on you when a round all but grazes it and
+  comes on through your fire, but two dozen hits in a few seconds break it and it runs
+  for a while, and heavy damage from the side staggers it out of a charge. A
+  Tyrannosaurus fears nothing; rounds kept on its head stagger it for a second. A hit
+  while an animal winds up an attack sometimes cancels the attack. Lines at the top left
+  say what just happened and why ("Gallimimus 12: leapt aside (close call 0.39 m)").
+- **You** have 100 health, walk at 5.6 m/s and sprint at 8.6. Animals that suit a raptor
+  are far too fast for someone on foot, so while you are the hunter every animal moves at
+  seven tenths of its speed: the pack runs at 11 m/s, a Triceratops charges at 8, a
+  Tyrannosaurus runs at 7.4. You can just outrun those two at a sprint, and you cannot
+  shoot while you sprint. You have no body or shadow of your own yet, only the arms.
 
 Where to tune it: `gun/data/weapons.json` (the rifle: damage, rate of fire, recoil,
 spread, reload, how it sits in view), `gun/data/player.json` (how the hunter moves),
-`gun/data/feel.json` (every feedback layer, each with a switch), `gun/data/sounds.json`
-(the sound recipes). Save one while the game runs and it reloads within half a second;
-a mistake shows as a message and the last good numbers stay. Hit shapes are
-`DinoAgent.shot_test()`; what a hit does is `HunterPlayer.gun_hit()`.
+`gun/data/feel.json` (every feedback layer, each with a switch; `reactionFeed` is the
+lines at the top left), `gun/data/sounds.json` (the sound recipes), and
+`gun/data/animals.json` (each species' nerve and reactions; its header explains every
+number). Save one while the game runs and it reloads within half a second; a mistake
+shows as a message and the last good numbers stay. How fast animals move for the hunter
+is `ANIMAL_PACE` in `scripts/player/hunter_player.gd`. Hit shapes are
+`DinoAgent.shot_test()`; what a hit does is `HunterPlayer.gun_hit()`; how an animal
+carries out a reaction is "reactions to gunfire" in `scripts/enemies/wild_dino.gd`.
+When a hunt ends, the log's last `[Study] Session` line has its numbers: accuracy, near
+misses, reactions by kind, and time and hits to kill for each species.
 
 ## Project layout
 
@@ -329,8 +348,9 @@ The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
 
   Add `--hunter` (on the .NET edition, with the C# built) and it plays the hunter
-  instead: walks, shoots a Gallimimus, sends the pack, empties a magazine into the
-  Triceratops and lets the rifle reload, then meets the Tyrannosaurus. That run checks
+  instead: walks, puts rounds just past one Gallimimus (it must react), shoots another,
+  sends the pack, empties a magazine into the Triceratops and lets the rifle reload,
+  then puts rounds into the Tyrannosaurus's head until it staggers. That run checks
   itself: an `AUTOTEST FAILED` line names anything that did not happen.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
@@ -352,8 +372,8 @@ The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
   (the snout is; the claws are still generated), and recorded sound.
 - More scanned plants. Poly Haven also has two tree stumps that would go in the same
   way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
-- For the hunter: animals that react to gunfire that misses them (they only react to
-  being hit), a body and a shadow, friendly fire, more guns, and the lab's camera lens.
+- For the hunter: a body and a shadow, friendly fire, more guns, cover for animals to run
+  to, sounds for the animals' reactions, and the lab's camera lens.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
 - Rain, and a true day/night clock (the moods are fixed looks, not times of day).

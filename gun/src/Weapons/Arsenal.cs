@@ -218,8 +218,10 @@ public partial class Arsenal : Node
             var dir = (w.Fire.Pellets > 1 && !Steady ? Aim.Offset(center, right, up, x, y) : center).ToGodot();
             Trace(origin, dir, w, muzzle, flight, ref result);
         }
-        m.ShotsFired++;
+        m.Animals.ShotPassed(_traces, w.Threat);
         m.ShotPassed(_traces);
+        m.Stats.Shots++;
+        m.Stats.Bullets += _pellets.Count;
 
         // What the player feels and hears.
         m.Sfx.Play(w.Sounds.Shot);
@@ -277,13 +279,14 @@ public partial class Arsenal : Node
         switch (hit.Kind)
         {
             case Struck.Animal:
-                float damage = DamageModel.Amount(w.Damage, hit.Part, t);
-                bool killed = m.Hurt(hit.Animal!, damage, hit.Part, end, dir);
+                float damage = DamageModel.Amount(w.Damage, m.Animals.Parts(hit.Animal), hit.Part, t);
+                bool killed = m.Hurt(hit.Animal!, damage, hit.Part, origin, end, dir, out float dealt);
                 result.AnyHit = true;
                 result.Head |= hit.Part == HitPart.Head;
                 result.Kill |= killed;
-                m.ShotsHit++;
-                if (killed) m.Kills++;
+                m.Stats.Hits++;
+                m.Stats.DamageDealt += dealt;
+                if (hit.Part == HitPart.Head) m.Stats.Headshots++;
                 break;
             case Struck.Ground:
                 m.Fx.Impact(end, hit.Normal, dir, delay: arrives);

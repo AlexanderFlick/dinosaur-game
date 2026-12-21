@@ -1,3 +1,4 @@
+using FpsStudy.Rules.Enemies;
 using FpsStudy.Rules.Util;
 
 namespace FpsStudy.Rules.Weapons;
@@ -15,17 +16,15 @@ public static class DamageModel
         return Num.Lerp(1, c.FalloffMinFraction, Num.InverseLerp(c.FalloffStartMeters, c.FalloffEndMeters, meters));
     }
 
-    /// <summary>
-    /// One bullet's damage to an animal: the gun's per-hit damage, falloff and the gun's part multiplier. (The lab's own
-    /// version also takes each enemy's part multipliers, which came with its enemies and stayed there.)
-    /// </summary>
-    public static float Amount(DamageConfig weapon, HitPart part, float meters)
+    /// <summary>One bullet's damage: the gun's per-hit damage, falloff, the gun's part multiplier and the target's own.</summary>
+    public static float Amount(DamageConfig weapon, PartsConfig target, HitPart part, float meters)
     {
         float multiplier = part switch
         {
-            HitPart.Head => weapon.HeadMultiplier,
-            HitPart.Limb => weapon.LimbMultiplier,
-            _ => 1f,
+            HitPart.Head => weapon.HeadMultiplier * target.Head,
+            HitPart.Limb => weapon.LimbMultiplier * target.Limb,
+            HitPart.Weak => target.Weak,
+            _ => target.Body,
         };
         return weapon.PerHit * Falloff(weapon, meters) * multiplier;
     }

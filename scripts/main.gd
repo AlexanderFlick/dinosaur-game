@@ -88,6 +88,8 @@ func _ready() -> void:
 		player = _make_player(false)
 	player.place(terrain.spawn_point + Vector3.UP * 0.3, _open_view_yaw(terrain.spawn_point))
 	Game.player = player
+	# A person on foot cannot keep up with animals that suit a raptor: they all slow down.
+	Game.animal_pace = HunterPlayer.ANIMAL_PACE if _as_hunter else 1.0
 
 	pack = PackManager.new()
 	pack.name = "Pack"

@@ -239,6 +239,15 @@ static func _ray_capsule(o: Vector3, d: Vector3, a: Vector3, b: Vector3, r: floa
 	return hit if hit <= max_t else -1.0
 
 
+## The animal's core for judging how close a shot passed: [one end, the other end, radius]
+## of a capsule along the spine at chest height (the same one closest_on_spine uses).
+func shot_core() -> Array:
+	var seg: Array = spec["seg"]
+	var f := forward()
+	var chest := global_position + Vector3.UP * (float(spec["height"]) * size * 0.6)
+	return [chest + f * (float(seg[0]) * size), chest + f * (float(seg[1]) * size), radius]
+
+
 ## -1 = directly behind the head, +1 = straight in front of the snout.
 func frontness(p: Vector3) -> float:
 	var d := p - global_position
@@ -269,7 +278,7 @@ func move_step(desired: Vector3, delta: float, turn_rate: float, accel: float) -
 		_yaw_rate = 0.0
 	# Wading and swimming are slower than running.
 	var wet := 0.62 if in_water else 1.0
-	speed = move_toward(speed, want * speed_mult * wet, accel * delta)
+	speed = move_toward(speed, want * speed_mult * wet * Game.animal_pace, accel * delta)
 	var f := forward()
 	vel.x = f.x * speed + knock.x
 	vel.z = f.z * speed + knock.z

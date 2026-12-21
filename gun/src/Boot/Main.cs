@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using Godot;
+using FpsStudy.Enemies;
 using FpsStudy.Players;
+using FpsStudy.Rules.Combat;
 using FpsStudy.Rules.Data;
+using FpsStudy.Rules.Enemies;
 using FpsStudy.Rules.Feel;
 using FpsStudy.Rules.Players;
 using FpsStudy.Rules.Weapons;
@@ -42,17 +45,16 @@ public partial class Main : Node
     public Effects Fx { get; private set; } = null!;
     public Sfx Sfx { get; private set; } = null!;
     public Hud Hud { get; private set; } = null!;
+    /// <summary>How the game's wild animals take being shot at (the lab's nerve and reactions).</summary>
+    public Animals Animals { get; private set; } = null!;
+    /// <summary>The session's numbers, as the lab keeps them: printed when the hunt ends.</summary>
+    public StudyStats Stats { get; } = new();
 
     /// <summary>The player's own gun settings (sensitivity, crosshair, the sight's brightness).</summary>
     public PlayerSettings Settings { get; private set; } = new();
 
     /// <summary>Every feedback layer off: the bare gun, to feel what the layers add.</summary>
     public bool Bare { get; set; }
-
-    /// <summary>Shots fired, bullets that hit an animal, and animals killed since the game started.</summary>
-    public int ShotsFired { get; set; }
-    public int ShotsHit { get; set; }
-    public int Kills { get; set; }
 
     private Node3D _hunter = null!;
     private float _waterLevel = float.NegativeInfinity;
@@ -186,6 +188,7 @@ public partial class Main : Node
     /// <summary>Something hurt the player from over there: the view snaps away and an arc shows where from.</summary>
     public void PlayerHurt(float amount, Vector3 from)
     {
+        Stats.DamageTaken += amount;
         Hud.Damaged(from, amount);
         Player.Eye.Hit(amount, from);
         Sfx.Play("player_hurt");
@@ -205,9 +208,21 @@ public partial class Main : Node
     public Godot.Collections.Dictionary Report() => new()
     {
         ["weapon"] = Arsenal.Weapon.Name, ["rounds"] = Arsenal.Gun.Rounds, ["phase"] = Arsenal.Gun.Phase.ToString(),
-        ["shots"] = ShotsFired, ["hits"] = ShotsHit, ["kills"] = Kills, ["sounds"] = D.Sounds.Sounds.Count,
+        ["shots"] = Stats.Shots, ["hits"] = Stats.Hits, ["kills"] = Stats.Kills, ["sounds"] = D.Sounds.Sounds.Count,
         ["arms"] = GunView.Arms is not null,
+        ["animals"] = Animals.Count, ["near_misses"] = Stats.NearMisses, ["close_calls"] = Stats.CloseCalls,
+        ["flinches"] = Stats.ReactionsOf(Reaction.Flinch), ["scatters"] = Stats.ReactionsOf(Reaction.Scatter),
+        ["flees"] = Stats.ReactionsOf(Reaction.Flee), ["staggers"] = Animals.Staggers, ["interrupts"] = Animals.Interrupts,
     };
+
+    /// <summary>A wild animal is in play: from now on it reacts to gunfire as its species' block in animals.json says.</summary>
+    public void AnimalAdd(Node3D animal, string species, string name) => Animals.Add(animal, species, name);
+
+    /// <summary>It was taken off the map without dying.</summary>
+    public void AnimalRemove(GodotObject animal) => Animals.Remove(animal);
+
+    /// <summary>It died (of anything): its own kind nearby feel it.</summary>
+    public void AnimalDied(GodotObject animal) => Animals.Died(animal);
 
     // --- what the gun asks of the game -------------------------------------------------------------------------------
 
@@ -246,9 +261,17 @@ public partial class Main : Node
         return new WorldHit(kind, t, normal, null, HitPart.Body);
     }
 
-    /// <summary>A bullet struck an animal. True if that killed it.</summary>
-    public bool Hurt(GodotObject animal, float damage, HitPart part, Vector3 at, Vector3 dir) =>
-        _hunter.Call("gun_hit", animal, damage, (int)part, at, dir).AsBool();
+    /// <summary>
+    /// A bullet fired from <paramref name="from"/> struck an animal. The game takes the health off (it may take less
+    /// than asked: armour) and says how much it took; the animal's nerve hears of it. True if that killed it.
+    /// </summary>
+    public bool Hurt(GodotObject animal, float damage, HitPart part, Vector3 from, Vector3 at, Vector3 dir, out float dealt)
+    {
+        dealt = _hunter.Call("gun_hit", animal, damage, (int)part, at, dir).AsSingle();
+        bool killed = !IsInstanceValid(animal) || !animal.Get("alive").AsBool();
+        if (!killed && dealt > 0) Animals.Hurt(animal, dealt, from);
+        return killed;
+    }
 
     /// <summary>A bullet went into the water there, <paramref name="delay"/> seconds from now.</summary>
     public void Splash(Vector3 at, float delay) => _hunter.Call("gun_splash", at, delay);
@@ -295,6 +318,7 @@ public partial class Main : Node
         Arsenal = Add(new Arsenal { Name = "Arsenal" });
         GunView = Add(new GunView { Name = "GunView" });
         Hud = Add(new Hud { Name = "GunHud" });
+        Animals = Add(new Animals { Name = "Animals" });
 
         Data.Reloaded += OnReloaded;
         Data.Failed += message => Toast(message, error: true);
@@ -308,6 +332,9 @@ public partial class Main : Node
 
     public override void _ExitTree()
     {
+        // The hunt is over (the game is closing, or the player went back to being a raptor): the session's numbers, as
+        // the lab prints them, so an impression ("the Triceratops feels spongy") can be checked against what happened.
+        if (Stats.Shots > 0) Log.Line("Study", "Session: " + Stats.Summary());
         if (I == this) I = null!;
     }
 
@@ -324,6 +351,7 @@ public partial class Main : Node
     private void OnReloaded(StudyData data, List<string> changed)
     {
         Arsenal.Retune(data.Weapons);
+        Animals.Retune(data.Enemies);
         if (changed.Contains("sounds.json")) Sfx.Build(data.Sounds);
         Toast($"Reloaded {string.Join(", ", changed)}");
         Log.Line("Data", $"Reloaded {string.Join(", ", changed)}.");

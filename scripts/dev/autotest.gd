@@ -6,8 +6,9 @@ extends Node
 ##   godot --path . --fixed-fps 6 -- --autotest=/tmp/shots --quality=1
 ##
 ## With --hunter (and the .NET edition of Godot) it plays the hunter instead: walks,
-## shoots a Gallimimus, empties a magazine into the Triceratops and lets the rifle reload,
-## sends the pack, and meets the Tyrannosaurus. That run also checks itself and prints
+## puts shots just past one Gallimimus (it should leap aside), shoots another, empties a
+## magazine into the Triceratops and lets the rifle reload, sends the pack, and puts
+## rounds into the Tyrannosaurus's head until it staggers. That run also checks itself and prints
 ## AUTOTEST FAILED lines for anything that did not happen.
 
 var main: Node
@@ -27,6 +28,9 @@ var _plan: Array = []
 var _hunter: HunterPlayer
 var _aim_at: DinoAgent
 var _aim_head := false
+## Metres to the side of the target to aim, for a shot that is meant to pass it closely.
+var _aim_wide := 0.0
+var _spooked: WildDino
 var _fire := false
 var _fire_new := false
 var _aim_in := false
@@ -52,6 +56,8 @@ func _ready() -> void:
 		var g := wl.spawn("gallimimus", "prey", p, p, 900)
 		if i == 0:
 			_prey = g
+		elif i == 4:
+			_spooked = g
 	var tp := player.global_position + fwd * 64.0 + right * 2.0
 	_tri = wl.spawn("triceratops", "charger", tp, tp, 901)
 	var rp := player.global_position + fwd * 40.0 - right * 220.0
@@ -139,11 +145,24 @@ func _hunter_plan() -> void:
 		[1.8, func() -> void:
 			_press("jump", false)
 			_press("move_forward", false)
-			# A Gallimimus, from the hip.
+			# Three rounds just past a Gallimimus: close calls. It should leap aside.
+			_aim_at = _spooked
+			_aim_wide = _spooked.radius + 0.5
+			_start_fire(false)],
+		[2.1, func() -> void:
+			_fire = false
+			_aim_wide = 0.0],
+		[2.5, func() -> void:
+			var seen: Dictionary = _hunter.gun.Report()
+			if int(seen["near_misses"]) < 1:
+				_failures.append("shots passing a Gallimimus were not near misses")
+			if int(seen["scatters"]) + int(seen["flinches"]) + int(seen["flees"]) < 1:
+				_failures.append("no animal reacted to shots passing it (%d near misses, %d close calls)" % [int(seen["near_misses"]), int(seen["close_calls"])])
+			# Another Gallimimus, from the hip, to kill.
 			_aim_at = _prey
 			_start_fire(false)],
-		[2.2, func() -> void: _shot("h02_firing")],
-		[3.4, func() -> void:
+		[2.9, func() -> void: _shot("h02_firing")],
+		[3.9, func() -> void:
 			_fire = false
 			if is_instance_valid(_prey) and _prey.alive:
 				_failures.append("the Gallimimus survived %d shots (%d hits)" % [int(_hunter.gun.Report()["shots"]), int(_hunter.gun.Report()["hits"])])
@@ -153,16 +172,16 @@ func _hunter_plan() -> void:
 			_press("stalk", true)
 			_aim_at = _tri
 			_aim_in = true],
-		[4.0, func() -> void:
+		[4.3, func() -> void:
 			_press("pack_attack", true)
 			_shot("h03_aimed")],
-		[4.1, func() -> void:
+		[4.4, func() -> void:
 			_press("pack_attack", false)
 			if Game.pack.focus != _tri:
 				_failures.append("F did not send the pack at the Triceratops")
 			# The rest of the magazine into the Triceratops, aimed in, until the rifle reloads itself.
 			_start_fire(true)],
-		[8.6, func() -> void:
+		[8.9, func() -> void:
 			_fire = false
 			_press("stalk", false)
 			if not _empty_seen:
@@ -170,7 +189,7 @@ func _hunter_plan() -> void:
 			if not _reload_seen:
 				_failures.append("the rifle never reloaded")
 			_shot("h04_reloaded")],
-		[9.0, func() -> void:
+		[9.2, func() -> void:
 			# The Tyrannosaurus, close enough to come for the hunter.
 			if is_instance_valid(_rex):
 				_rex.global_position = Game.terrain.snap(_hunter.global_position + _hunter.flat_look() * 30.0)
@@ -290,6 +309,8 @@ func _process(_delta: float) -> void:
 		if _aim_head and _aim_at.body.skeleton != null and _aim_at.body.bone.has("head"):
 			at = _aim_at.body.skeleton.global_transform * _aim_at.body.skeleton.get_bone_global_pose(int(_aim_at.body.bone["head"])).origin
 		var to := at - _hunter.camera.global_position
+		if _aim_wide > 0.0:
+			to += Vector3(-to.z, 0.0, to.x).normalized() * _aim_wide
 		_hunter.aim_at(atan2(-to.x, -to.z), atan2(to.y, Vector2(to.x, to.z).length()))
 	elif _fire:
 		_fire = false
@@ -354,6 +375,13 @@ func _finish() -> void:
 		print("AUTOTEST hunter: shots=%d hits=%d kills=%d rounds=%d %s, emptied=%s reloaded=%s hurt=%s arms=%s" % [
 			int(report["shots"]), int(report["hits"]), int(report["kills"]), int(report["rounds"]), String(report["phase"]),
 			str(_empty_seen), str(_reload_seen), str(_hurt_seen), str(report["arms"])])
+		print("AUTOTEST reactions: animals=%d near_misses=%d close_calls=%d flinches=%d scatters=%d flees=%d staggers=%d interrupts=%d pace=%.2f" % [
+			int(report["animals"]), int(report["near_misses"]), int(report["close_calls"]), int(report["flinches"]),
+			int(report["scatters"]), int(report["flees"]), int(report["staggers"]), int(report["interrupts"]), Game.animal_pace])
+		if int(report["animals"]) < 10:
+			_failures.append("only %d animals were given a nerve" % int(report["animals"]))
+		if int(report["staggers"]) < 1:
+			_failures.append("rounds into the Tyrannosaurus's head never staggered it")
 		if int(report["shots"]) < 30:
 			_failures.append("only %d shots were fired" % int(report["shots"]))
 		if int(report["hits"]) < 10:

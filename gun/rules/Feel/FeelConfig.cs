@@ -14,6 +14,8 @@ public enum FeelLayer
     ReloadBeats, ReloadFollow, MagFlick, DroppedMags, GunWeight, ReloadLook, ReloadHeadDip,
     LensDistortion, LensSoftness, LensFringe, LensVignette, LensGrain, MotionBlur,
     Barks, Telegraphs, DamageVignette,
+    /// <summary>Not in the lab (there the feed is always on): the lines that say what an animal just did about the gunfire.</summary>
+    ReactionFeed,
 }
 
 /// <summary>feel.json: the feedback layers and the numbers of the camera, crosshair and markers.</summary>

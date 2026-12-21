@@ -38,6 +38,7 @@
     "barks": true,
     "telegraphs": true,
     "damageVignette": true,
+    "reactionFeed": true,       // the lines at the top left that say what an animal just did about the gunfire, and why
     // the camera lens (the lens block below): the glass over the world and the gun, the shutter's smear on the world
     "lensDistortion": true,
     "lensSoftness": true,

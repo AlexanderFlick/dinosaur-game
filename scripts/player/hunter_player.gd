@@ -20,6 +20,13 @@ const GUN_BUILT := "res://.godot/mono/temp/bin/Debug/RaptorPack.dll"
 const SWIM_AT := 1.3
 ## How hard a prey animal is thrown along a bullet's path (m/s per point of damage).
 const SHOT_SHOVE := 0.03
+## How fast every animal moves while you are the hunter, as a share of its species' speeds
+## (scripts/dino/species.gd). Those speeds suit a raptor that sprints at 16 m/s. The
+## hunter walks at 5.6 and sprints at 8.6, so at 0.7 the pack runs at 11 (still faster
+## than you, and its run animation plays at about twice its natural speed instead of
+## three times), a Triceratops charges at 8 and a Tyrannosaurus runs at 7.4: you can just
+## outrun both at a sprint, and neither while you are shooting.
+const ANIMAL_PACE := 0.7
 
 ## The rifle's host (gun/src/Boot/Main.cs).
 var gun: Node
@@ -33,6 +40,7 @@ var _slump := 0.0
 var _crouching := false
 var _sprinting := false
 var _splashes: Array = []
+var _census := 0.0
 ## The scripted test walks the body with this instead of the keys.
 var script_move := Vector2.ZERO
 ## -1 not looked at yet, 0 no, 1 yes (see available()).
@@ -165,8 +173,38 @@ func _physics_process(delta: float) -> void:
 	if gun == null:
 		return
 	super(delta)
+	_census -= delta
+	if _census <= 0.0:
+		_census = 0.5
+		_meet_animals()
 	var walk := float(gun.Numbers()["walk"])
 	gun.SetBody(_crouching and alive, _sprinting and alive, is_on_floor() or _swim, horizontal_speed() / maxf(walk, 0.1), velocity)
+
+
+## Tells the gun of every wild animal it has not met, so that each reacts to being shot at
+## as its species' block in gun/data/animals.json says (the lab's nerve and reactions:
+## gun/src/Enemies/Animals.cs decides, WildDino.react_set carries it out). Animals come
+## and go all hunt long, so this looks again twice a second.
+func _meet_animals() -> void:
+	if Game.wildlife == null:
+		return
+	for a in Game.wildlife.agents:
+		if not is_instance_valid(a) or not a.alive or a.has_meta("gun_met") or not (a is WildDino):
+			continue
+		a.set_meta("gun_met", true)
+		gun.AnimalAdd(a, String(a.spec["id"]), String(a.spec["name"]))
+		a.died.connect(_on_animal_died)
+		a.removed.connect(_on_animal_removed)
+
+
+func _on_animal_died(agent: DinoAgent, _killer: Node3D) -> void:
+	if gun != null:
+		gun.AnimalDied(agent)
+
+
+func _on_animal_removed(agent: DinoAgent) -> void:
+	if gun != null:
+		gun.AnimalRemove(agent)
 
 
 ## Walking, sprinting, crouching and jumping as the lab's player does (its numbers are
@@ -305,11 +343,12 @@ func gun_ray(origin: Vector3, dir: Vector3, max_t: float) -> Dictionary:
 	return Game.wildlife.ray_hit(origin, dir, max_t)
 
 
-## A bullet struck an animal. Returns true if that killed it.
-func gun_hit(animal: Object, damage: float, _part: int, at: Vector3, dir: Vector3) -> bool:
+## A bullet struck an animal. Returns the health it really took (armour may take less than
+## the gun asked for); the gun reads `alive` to know whether that killed it.
+func gun_hit(animal: Object, damage: float, _part: int, at: Vector3, dir: Vector3) -> float:
 	var agent := animal as DinoAgent
 	if agent == null or not is_instance_valid(agent) or not agent.alive:
-		return false
+		return 0.0
 	var dealt := agent.take_damage(damage, self, "shot")
 	last_target = agent
 	if int(agent.spec["size_class"]) == 0:
@@ -320,8 +359,7 @@ func gun_hit(animal: Object, damage: float, _part: int, at: Vector3, dir: Vector
 	struck.emit(agent, "shot", dealt)
 	if not agent.alive:
 		_on_kill(agent)
-		return true
-	return false
+	return dealt
 
 
 ## A bullet went into the water there, `delay` seconds from now (when the round arrives).
@@ -329,8 +367,8 @@ func gun_splash(at: Vector3, delay: float) -> void:
 	_splashes.append({"at": at, "in": delay})
 
 
-## A shot left the muzzle along this path. (Animals do not yet react to gunfire that
-## misses them; this is where that will hook in.)
+## A shot left the muzzle along this path. (What the animals make of it is the gun's
+## side: gun/src/Enemies/Animals.cs.)
 func gun_fired(_from: Vector3, _to: Vector3) -> void:
 	shots += 1
 

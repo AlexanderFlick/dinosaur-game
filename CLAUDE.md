@@ -25,8 +25,9 @@ project layout and where to tune things. Read it first.
 - First person that feels fast. First pass done (see "Sense of speed").
 - The rifle from his FPS Study lab, and himself on foot with the raptor pack: "Could we
   tie this into the FPS-study, bring over that gun and have me run around with a
-  velociraptor pack? That could be hella fun". First drop done (see "The hunter"). He
-  added "I also liked the enemies behaviors in that game, too": not started (see there).
+  velociraptor pack? That could be hella fun". Done (see "The hunter"). He added "I also
+  liked the enemies behaviors in that game, too": the lab's reactions to being shot at
+  are on the wild animals. He has not yet said how either feels.
 
 ## Working rules
 
@@ -53,8 +54,10 @@ project layout and where to tune things. Read it first.
   with their `SOURCE.md` and credited in the menu's Controls tab and the README. Any
   other CC BY asset needs his say-so and the same three things.
 - `AlexanderFlick/FPS-Study` is private. What he agreed to publish from it here is the
-  gun. Ask before bringing anything else of it into this repo (its enemies and their
-  rules included), and never copy anything from here into it (its own rule 6).
+  gun, and then (asked "Want me to bring the lab's enemy reaction code into the public
+  dinosaur-game repo?", he said "yes, do that") the rules for how enemies react to being
+  shot at. Ask before bringing anything else of it into this repo, and never copy
+  anything from here into it (its own rule 6).
 - He is not a Godot expert. Explain results in plain words.
 - **He is the visual check** (his words: "let me be the visual check from here on
   out"). He plays on a real graphics card and says what looks off. So: run the smoke
@@ -138,17 +141,39 @@ hunter" says how it plays and where to tune it. Read both before touching it.
 - Hit shapes (`DinoAgent.shot_test`) are the body plan in its standing pose plus the
   head where the skeleton has it. Nobody has checked them against the bought models in
   motion: ask Alex whether shots that look like hits count, on legs and tails above all.
-- Not done, and not to be started unasked: the lab's enemy behaviours on the dinosaurs
-  (he wants them; that code is not published yet, so ask first, then bring
-  `rules/Enemies` over); a body and shadow for the hunter; friendly fire; the lab's
-  camera lens; more guns.
+- Reactions: `gun/src/Enemies/Animals.cs` gives each wild animal one of the lab's
+  brains, held still (`Passive` and `Hold`), with its species' block of
+  `gun/data/animals.json`, and calls `WildDino.react_set` when the brain's mode
+  changes; "reactions to gunfire" in `wild_dino.gd` carries it out. A leap aside is a
+  held sideways `knock`, not steering: animals here slow down to turn and cannot
+  strafe. Prey that react hand over to the game's own herd flight. A reaction of
+  "cover" becomes a duck (the world has no cover to offer a brain).
+- The Triceratops's `suppressed` and `startled` are "none" on purpose. With "flinch"
+  there, steady fire (hits or misses) held it flinching in place for good, because the
+  lab's same-reaction cooldown only stops a repeat while the reaction is still running.
+- While he is the hunter every animal moves at `HunterPlayer.ANIMAL_PACE` (0.7) of its
+  species' speed, through `Game.animal_pace` in `DinoAgent.move_step`. His words: "The
+  speed makes sense right now for the raptor but if we switch to a person with a gun,
+  we are going to have to reconsider that speed." Raptor mode is untouched.
+- He said of the raptor model: "I hope that makes the raptor animation a little bit
+  smoother. It was a little rough at full speed in the game". At 16 m/s the run clip
+  plays at over three times its natural speed; at the hunter's pace about twice. Ask
+  whether it looks smoother there. If it does, the same easing in raptor mode means
+  letting the legs turn slower than the ground speed asks (feet slide a little, mostly
+  hidden in the grass): do not change raptor mode's speed, which he said makes sense.
+- Not done, and not to be started unasked: a body and shadow for the hunter; friendly
+  fire; cover for animals; sounds for the reactions (the animals are silent); the
+  lab's camera lens; more guns.
 - His reload recording (Pixabay's licence: it may not be shared) is on his PC only, in
   `C:\code\dinosaur-game\gun\sounds\local\`, copied from the lab's
   `C:\code\FPS-Study\godot\sounds\local\`. The folder is git-ignored; never commit it.
   In a session the reload plays its made stand-ins and the log says so.
 - Nobody has played it. Judged from four stills and the scripted run: how it feels to
   move and shoot, whether the rifle's numbers suit animals this big (a Tyrannosaurus
-  takes over a hundred rounds), and the pack around someone this slow.
+  takes over a hundred rounds), the pack around someone this slow, and every number in
+  `animals.json` (written from the lab's three enemies, never felt). The log's last
+  `[Study] Session` line after a hunt has what happened: ask him for it, or read
+  Godot's log, before retuning.
 
 ## GDScript traps met so far
 

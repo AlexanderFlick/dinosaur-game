@@ -1,0 +1,89 @@
+{
+  // How each wild animal takes being shot at. This is the FPS Study lab's enemies.json, with this game's species in
+  // place of the lab's enemies: the key of each block is a species id from scripts/dino/species.gd, and an animal whose
+  // species is not here does not react at all. Save while the game runs and it applies at once. (A mistake is reported
+  // under the lab's name for the block: "enemies.gallimimus.nerve...".)
+  //
+  // Only three parts of the lab's format are read here: parts, nerve and reactions. The animals' bodies, speeds and
+  // attacks are this game's own (scripts/dino/species.gd), so the lab's body, move and attack blocks are left out.
+  //
+  // Parts: the animal's own damage multipliers, on top of the gun's (weapons.json: head x2, limb x0.75). The tail and
+  // the legs are limbs.
+  //
+  // Nerve: suppression runs 0 to 1. Each near miss closes part of the gap to 1 (nearMissGain x intensity x the gun's
+  // power); hits and herd-mates dying nearby add more; it drains at decayPerSecond. A near miss's intensity is 1 when
+  // the bullet grazes the body and 0 at the gun's nearMissMeters (weapons.json threat). What the animal does:
+  //   intensity >= closeCallIntensity          -> closeCall   (a close call)
+  //   otherwise, suppression >= suppressedAt   -> suppressed
+  //   otherwise                                -> startled
+  //   suppression >= breakAt overrides all     -> broken
+  // and a hit, once suppression is past suppressedAt, brings on "suppressed" too (past breakAt, "broken").
+  //
+  // Reactions, as an animal does them here:
+  //   none     nothing
+  //   flinch   it starts and stops dead for flinchSeconds. Prey lifts its head and watches (and bolts a moment later
+  //            if you are within 55 m); a Triceratops turns to face you, provoked.
+  //   duck     it drops low and freezes for duckSeconds, longer while the fire keeps up
+  //   cover    there is no cover to run to in this world: it ducks instead
+  //   scatter  it leaps aside, away from the bullet's path: scatterMeters at scatterSpeed. Prey bolts as it lands.
+  //   flee     it breaks and runs from you until it has calmed (calmAt) and at least fleeSeconds have passed. For
+  //            prey that is the herd taking flight.
+  // Stagger is apart from the nerve: staggerDamage dealt inside staggerWindowSeconds stops the animal in its tracks for
+  // staggerSeconds, whatever it was doing (a charge, a bite), and then not again for staggerCooldownSeconds. 0: never.
+  // painChance: the chance that a hit landing while it winds up an attack cancels that attack.
+  "archetypes": {
+    "gallimimus": {
+      "name": "Gallimimus",
+      "role": "Prey: jumpy. A shot that cracks past makes it start; a close one sends it leaping aside and the herd running.",
+      "parts": { "head": 1.0, "body": 1.0, "limb": 1.0, "weak": 1.0 },
+      "nerve": {
+        "fearless": false, "nearMissGain": 0.3, "hitGain": 0.3, "allyDeathGain": 0.6, "allyDeathMeters": 30, "decayPerSecond": 0.3,
+        "reactionDelaySeconds": [0.06, 0.16],
+        "closeCallIntensity": 0.55, "closeCall": "scatter", "suppressed": "scatter", "startled": "flinch",
+        "suppressedAt": 0.5, "broken": "flee", "breakAt": 0.9, "calmAt": 0.3, "sameReactionCooldownSeconds": 0.5
+      },
+      "reactions": {
+        "flinchSeconds": 0.25, "flinchInterruptsWindup": false, "painChance": 0.0, "duckSeconds": 0.8,
+        "coverSearchMeters": 0, "coverHoldSeconds": 0.5, "scatterMeters": 5, "scatterSpeed": 15, "scatterLow": true,
+        "fleeSeconds": 2.5, "fleeMeters": 40, "fleeSpeedMultiplier": 1.0,
+        "staggerDamage": 0, "staggerWindowSeconds": 1, "staggerSeconds": 0.3, "staggerCooldownSeconds": 3
+      }
+    },
+    "triceratops": {
+      "name": "Triceratops",
+      "role": "Stands its ground. A shot that all but grazes it makes it start and turn on you; it cannot be pinned by fire, and comes on through it. Steady hits break it and it runs, for a while. Heavy damage from the side staggers it out of a charge.",
+      "parts": { "head": 1.0, "body": 1.0, "limb": 1.0, "weak": 1.0 },
+      "nerve": {
+        // Only a close call makes it start (suppressed and startled are "none": more fire does not hold it in place).
+        // About two dozen hits inside a few seconds break it; it runs until its nerve is back under calmAt.
+        "fearless": false, "nearMissGain": 0.08, "hitGain": 0.1, "allyDeathGain": 0.25, "allyDeathMeters": 40, "decayPerSecond": 0.12,
+        "reactionDelaySeconds": [0.2, 0.4],
+        "closeCallIntensity": 0.7, "closeCall": "flinch", "suppressed": "none", "startled": "none",
+        "suppressedAt": 0.5, "broken": "flee", "breakAt": 0.9, "calmAt": 0.3, "sameReactionCooldownSeconds": 2.5
+      },
+      "reactions": {
+        "flinchSeconds": 0.2, "flinchInterruptsWindup": false, "painChance": 0.35, "duckSeconds": 1,
+        "coverSearchMeters": 0, "coverHoldSeconds": 1, "scatterMeters": 2, "scatterSpeed": 5, "scatterLow": false,
+        "fleeSeconds": 5, "fleeMeters": 60, "fleeSpeedMultiplier": 1.0,
+        "staggerDamage": 160, "staggerWindowSeconds": 1.2, "staggerSeconds": 0.9, "staggerCooldownSeconds": 4
+      }
+    },
+    "tyrannosaur": {
+      "name": "Tyrannosaurus",
+      "role": "Fearless: near misses and dead prey mean nothing to it. Only heavy, steady damage stops it, for a moment. It asks you to hit the head and keep moving.",
+      "parts": { "head": 1.0, "body": 1.0, "limb": 1.0, "weak": 1.0 },
+      "nerve": {
+        "fearless": true, "nearMissGain": 0, "hitGain": 0, "allyDeathGain": 0, "allyDeathMeters": 0, "decayPerSecond": 1,
+        "reactionDelaySeconds": [0.2, 0.3],
+        "closeCallIntensity": 1, "closeCall": "none", "suppressed": "none", "startled": "none",
+        "suppressedAt": 1, "broken": "none", "breakAt": 1, "calmAt": 0, "sameReactionCooldownSeconds": 1
+      },
+      "reactions": {
+        "flinchSeconds": 0.2, "flinchInterruptsWindup": false, "painChance": 0.15, "duckSeconds": 1,
+        "coverSearchMeters": 0, "coverHoldSeconds": 1, "scatterMeters": 2, "scatterSpeed": 4, "scatterLow": false,
+        "fleeSeconds": 2, "fleeMeters": 10, "fleeSpeedMultiplier": 1,
+        "staggerDamage": 340, "staggerWindowSeconds": 1.5, "staggerSeconds": 1.1, "staggerCooldownSeconds": 5
+      }
+    }
+  }
+}

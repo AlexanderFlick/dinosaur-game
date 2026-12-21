@@ -63,6 +63,9 @@ var wildlife: Wildlife
 var fx: Fx
 var audio: AudioBank
 var hud: Hud
+## How fast every animal moves, as a share of its species' speeds. 1 when you are a raptor;
+## Main sets it lower for the hunter (HunterPlayer.ANIMAL_PACE), who is on foot.
+var animal_pace := 1.0
 
 
 static func default_profile() -> Dictionary:

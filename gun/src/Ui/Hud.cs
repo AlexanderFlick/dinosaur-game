@@ -10,13 +10,16 @@ public enum HitKind { Body, Head, Weak, Kill }
 
 /// <summary>
 /// The gun's part of the HUD: a crosshair whose arms sit where the spread cone really is (and which follows the true
-/// aim through camera punch and shake), hit markers, where damage came from, and the ammo count. Health, the pack, the
-/// target and messages are the game's own HUD (scripts/ui/hud.gd), drawn over this one.
+/// aim through camera punch and shake), hit markers, where damage came from, the ammo count, and the reaction feed
+/// (what the animals just did about the gunfire, and why). Health, the pack, the target and messages are the game's
+/// own HUD (scripts/ui/hud.gd), drawn over this one.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
     private HudCanvas _canvas = null!;
     private Label _ammo = null!, _weapon = null!;
+    private VBoxContainer _feed = null!;
+    private readonly List<(Label Label, double At)> _feedLines = new();
     private string _lastAmmo = "";
 
     // Read by the canvas.
@@ -38,6 +41,9 @@ public partial class Hud : CanvasLayer
         Place(_ammo, Control.LayoutPreset.BottomRight, new Vector2(-330, -112), new Vector2(-44, -60));
         _weapon = Text(18, HorizontalAlignment.Right, new Color(1, 1, 1, 0.75f));
         Place(_weapon, Control.LayoutPreset.BottomRight, new Vector2(-430, -140), new Vector2(-44, -114));
+        _feed = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        AddChild(_feed);
+        Place(_feed, Control.LayoutPreset.TopLeft, new Vector2(24, 24), new Vector2(760, 280));
     }
 
     private Label Text(int size, HorizontalAlignment align, Color? color = null)
@@ -78,6 +84,24 @@ public partial class Hud : CanvasLayer
         DamageArcs.Add((angle, 0, Mathf.Clamp(amount / 20f, 0.4f, 1f)));
     }
 
+    /// <summary>A line in the feed: what an animal just did about being shot at, and why. It fades after a few seconds.</summary>
+    public void Feed(string text, Color color)
+    {
+        if (!Main.I.On(FeelLayer.ReactionFeed)) return;
+        var label = new Label { Text = text, MouseFilter = Control.MouseFilterEnum.Ignore };
+        label.AddThemeFontSizeOverride("font_size", 16);
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.85f));
+        label.AddThemeConstantOverride("outline_size", 5);
+        _feed.AddChild(label);
+        _feedLines.Add((label, Time.GetTicksMsec() / 1000.0));
+        while (_feedLines.Count > 7)
+        {
+            _feedLines[0].Label.QueueFree();
+            _feedLines.RemoveAt(0);
+        }
+    }
+
     /// <summary>A short message: the game's own HUD shows it.</summary>
     public void Toast(string text, bool error = false) => Main.I.Toast(text, error);
 
@@ -113,6 +137,19 @@ public partial class Hud : CanvasLayer
             else DamageArcs[i] = arc;
         }
         _canvas.QueueRedraw();
+
+        double now = Time.GetTicksMsec() / 1000.0;
+        for (int i = _feedLines.Count - 1; i >= 0; i--)
+        {
+            var (label, at) = _feedLines[i];
+            float age = (float)(now - at);
+            label.Modulate = new Color(1, 1, 1, Mathf.Clamp(1 - (age - 4) / 1.5f, 0, 1));
+            if (age > 5.5f)
+            {
+                label.QueueFree();
+                _feedLines.RemoveAt(i);
+            }
+        }
 
         string ammo = gun.Phase == GunPhase.Reloading ? $"{gun.Rounds}  reloading" : gun.Endless ? $"{gun.Rounds} / \u221e" : $"{gun.Rounds} / {gun.Reserve}";
         if (ammo != _lastAmmo)
