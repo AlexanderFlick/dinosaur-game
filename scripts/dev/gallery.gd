@@ -73,7 +73,7 @@ func _ready() -> void:
 	elif args.has("perf"):
 		_run_perf(origin, String(args["perf"]))
 	elif args.has("grass"):
-		_run_grass(String(args["grass"]), origin, int(args.get("mood", 0)), int(args.get("frames", 1)))
+		_run_grass(String(args["grass"]), origin, int(args.get("mood", 0)), int(args.get("frames", 1)), String(args.get("at", "field")))
 	elif args.has("dinos"):
 		_run_dinos(String(args["dinos"]), origin, int(args.get("mood", 0)), String(args.get("view", "")))
 	elif args.has("trees"):
@@ -618,8 +618,9 @@ func _run_perf(origin: Vector3, dir: String) -> void:
 ## --grass=<dir> looks out over the field from standing height, the view that the grass
 ## is judged from: one picture, or with --frames=<n> that many in a row for a clip of the
 ## wind (run with --fixed-fps 12 so that each frame is a twelfth of a second on).
-## --mood=<n> picks the light and the wind that goes with it.
-func _run_grass(dir: String, origin: Vector3, mood: int, frames: int) -> void:
+## --mood=<n> picks the light and the wind that goes with it. --at=trees looks up into
+## the nearest stand of scanned trees instead, for the wind in their crowns.
+func _run_grass(dir: String, origin: Vector3, mood: int, frames: int, where: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	for b in bodies:
 		b.visible = false
@@ -630,6 +631,27 @@ func _run_grass(dir: String, origin: Vector3, mood: int, frames: int) -> void:
 	var yaw := 3.0 * PI * 0.5 + 0.3
 	cam.position = base
 	cam.look_at(base + Vector3(sin(yaw), -0.16, cos(yaw)) * 10.0, Vector3.UP)
+	if where == "trees":
+		# Stand back from the nearest grown fir or pine and look up at it and its
+		# neighbours, with the sun behind the camera.
+		var best := Vector3.ZERO
+		var best_d := INF
+		for child in veg.get_children():
+			var mmi := child as MultiMeshInstance3D
+			if mmi == null or not String(mmi.name).begins_with("Trees_") or mmi.multimesh == null:
+				continue
+			for i in mmi.multimesh.instance_count:
+				var p: Vector3 = (mmi.global_transform * mmi.multimesh.get_instance_transform(i)).origin
+				var d := p.distance_to(origin)
+				if d < best_d and d > 20.0:
+					best_d = d
+					best = p
+		var back := (origin - best)
+		back.y = 0.0
+		back = back.normalized()
+		cam.position = best + back * 17.0
+		cam.position.y = terrain.height_at(cam.position.x, cam.position.z) + 1.7
+		cam.look_at(best + Vector3.UP * 9.0, Vector3.UP)
 	veg.set_focus(cam.position)
 	for i in 12:
 		await get_tree().process_frame

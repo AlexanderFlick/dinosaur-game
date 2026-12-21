@@ -17,6 +17,14 @@ project layout and where to tune things. Read it first.
   and broader blades with short ones filling each clump's foot, dark ground under the
   grass, and waves, quiver and sway in the wind (README "Grass"). For grass he wants
   pictures: send one with each change (`--grass=<dir>` on the gallery, a minute).
+  Then: "I think a little bit taller on the grass" (`GRASS_HEIGHT` 0.7 to 0.82) "And
+  I want the wind to impact the trees too": done, sent as a picture and two clips
+  (`--grass=<dir> --at=trees --frames=48` with `--fixed-fps 12`). One wind for
+  everything now, `shaders/wind_field.gdshaderinc`: every material that includes it
+  must be given `wind_tex` (`TreeModels.wind_texture()`), or it reads as a gust that
+  never lets up. Trees are stilled when `wind_gust` is 0, which is how the card bake
+  keeps them upright. Nobody has seen the trees move except as frames compared by
+  number: ask whether they move too much or too little, in a storm above all.
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks. Two things are heard: the hunter's rifle (asked 21 Dec 2026, he chose
   "Gun sounds only") and, since he said yes to "sound for the pack only", the raptor

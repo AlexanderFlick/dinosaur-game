@@ -7,11 +7,11 @@ render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_schli
 // Each instance: custom.r is which tree in the sheet (counted along the rows),
 // custom.g its tint.
 
-global uniform float wind_gust;
+#include "res://shaders/wind_field.gdshaderinc"
+
 uniform sampler2D card_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D card_normals : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 grid = vec2(6.0, 2.0);
-uniform vec2 wind_dir = vec2(0.82, 0.57);
 
 varying float v_tint;
 varying vec3 v_right;
@@ -24,11 +24,9 @@ void vertex() {
 	// Sideways for whoever is looking: the camera, or the sun when shadows are drawn.
 	vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
 	vec3 wp = origin + right * (VERTEX.x * scale) + vec3(0.0, VERTEX.y * scale, 0.0);
-	// The same sway as the full tree.
-	float phase = origin.x * 0.37 + origin.z * 0.23;
-	float h = clamp(VERTEX.y / 20.0, 0.0, 1.2);
-	float pulse = 0.55 + 0.45 * sin(TIME * 0.6 + phase) * sin(TIME * 0.23 + phase * 1.7);
-	wp += vec3(wind_dir.x, 0.0, wind_dir.y) * (h * h * 0.34 * wind_gust * pulse * scale);
+	// The same bend as the full tree (its boughs are too small to see from here).
+	vec2 bend = trunk_bend(origin, VERTEX.y) * scale;
+	wp += vec3(wind_dir.x, 0.0, wind_dir.y) * bend.x + vec3(-wind_dir.y, 0.0, wind_dir.x) * bend.y;
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 	vec3 towards = cross(right, vec3(0.0, 1.0, 0.0));
 	v_right = (VIEW_MATRIX * vec4(right, 0.0)).xyz;

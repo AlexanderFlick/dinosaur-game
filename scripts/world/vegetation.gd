@@ -23,7 +23,7 @@ const SAPLING_REACH := 100.0
 const SAPLING_CHUNK := 96.0
 const HASH_CELL := 10.0
 ## Height of the tallest blade in a clump before per-plant and per-patch variation.
-const GRASS_HEIGHT := 0.7
+const GRASS_HEIGHT := 0.82
 ## Between these distances the grass thins to half as many, wider, blades.
 const GRASS_THIN_START := 30.0
 const GRASS_THIN_END := 42.0
@@ -167,6 +167,7 @@ func _frond_material(root: Color, tip: Color, leaflets: float, wind: float, sway
 	m.set_shader_parameter("color_tip", tip)
 	m.set_shader_parameter("leaflets", leaflets)
 	m.set_shader_parameter("wind_strength", wind)
+	m.set_shader_parameter("wind_tex", TreeModels.wind_texture())
 	m.set_shader_parameter("sway_height", sway)
 	m.set_shader_parameter("world_size", Terrain.SIZE)
 	m.set_shader_parameter("grid_n", float(Terrain.N))
@@ -197,17 +198,7 @@ func _build_ground_cover(quality: int) -> void:
 	var near_density: float = [7.0, 10.5, 14.0, 19.0][quality]
 	var fern_count: int = [45, 79, 119, 161][quality]
 
-	var wind_noise := FastNoiseLite.new()
-	wind_noise.seed = 9
-	wind_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	wind_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	wind_noise.fractal_octaves = 3
-	wind_noise.frequency = 0.011
-	var wind_tex := NoiseTexture2D.new()
-	wind_tex.width = 256
-	wind_tex.height = 256
-	wind_tex.seamless = true
-	wind_tex.noise = wind_noise
+	var wind_tex := TreeModels.wind_texture()
 
 	# Grass: long blades in clumps that lie over in the wind, in the manner of the
 	# fields in Ghost of Tsushima. Gusts travel across the field as bright bands.
@@ -264,7 +255,7 @@ func _build_ground_cover(quality: int) -> void:
 	var fern_cell := 150.0 / 7.0
 	var fern_cells := 7
 	var fern_reach := fern_cell * fern_cells * 0.5 - fern_cell * 0.5
-	fern_mat = _frond_material(Color(0.03, 0.08, 0.02), Color(0.22, 0.38, 0.09), 15.0, 0.07, 0.9)
+	fern_mat = _frond_material(Color(0.03, 0.08, 0.02), Color(0.22, 0.38, 0.09), 15.0, 0.11, 0.9)
 	fern_mat.set_shader_parameter("bend_radius", 1.3)
 	fern_mat.set_shader_parameter("up_normal", 0.35)
 	_cover(fern_mat, 2.0, fern_reach - 12.0, fern_reach)
@@ -652,8 +643,8 @@ func _stand(x: float, z: float) -> float:
 
 
 func _build_trees() -> void:
-	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.10, 5.0)
-	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.04, 2.0)
+	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.24, 5.0)
+	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.09, 2.0)
 	# The scanned trees come first, in TreeModels' order (which is also their place on
 	# the sheet of cards). Two generated plants follow, each with a full and a distant
 	# level; "ends" is where a chunk steps down to the next.

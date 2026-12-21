@@ -1,4 +1,7 @@
 // Shared ground-cover / frond code. Included by grass.gdshader and frond.gdshader.
+// The wind itself (where the gusts are, how hard the mood blows) is wind_field.gdshaderinc.
+
+#include "res://shaders/wind_field.gdshaderinc"
 //
 // Ground cover (cover = 1): Vegetation lays the plants out in cells around focus_pos (the
 // player). Here each plant is dropped onto the baked height map, thinned by the kind of
@@ -28,10 +31,6 @@ uniform float leaflets = 16.0;
 uniform float flow = 0.0;
 // Grass only: how much taller or shorter whole patches grow.
 uniform float patch_height = 0.0;
-uniform sampler2D wind_tex : filter_linear, repeat_enable;
-uniform vec2 wind_dir = vec2(0.82, 0.57);
-// Set by the atmosphere: 1 is a normal breeze, higher is a storm.
-global uniform float wind_gust;
 // How hard the player is running: 0 at a trot, 1 at a full sprint (RaptorPlayer sets it).
 global uniform float rush;
 
@@ -69,16 +68,16 @@ void vertex() {
 	// and in grass every blade of a clump too (COLOR.r is a random number per blade;
 	// COLOR.g is how freely it bends: 1 for a tall blade, less for the short ones under it).
 	float own = INSTANCE_CUSTOM.a * 6.2832;
+	// Even a still day moves things; a storm lays the grass flat.
+	float force = wind_force();
+	// Gusts: two layers of noise drifting downwind, broad fronts with ripples on them.
+	vec2 layers = wind_layers(origin.xz);
+	float ripple = layers.y;
+	float field = smoothstep(0.36, 0.68, layers.x * 0.7 + ripple * 0.3);
 	if (flow > 0.0) {
 		float blade = COLOR.r;
 		own += blade * 6.2832;
-		// Even a still day moves grass; a storm lays it flat.
-		float force = min(0.3 + 0.8 * wind_gust, 2.4);
-		// Gusts: two layers of noise drifting downwind, broad fronts with ripples on them.
-		vec2 wuv = origin.xz * 0.006 - wind_dir * TIME * 0.06;
-		float broad = textureLod(wind_tex, wuv, 0.0).r;
-		float ripple = textureLod(wind_tex, wuv * 3.7 + vec2(0.37, 0.11) - wind_dir * TIME * 0.05, 0.0).r;
-		float gust = smoothstep(0.36, 0.68, broad * 0.7 + ripple * 0.3);
+		float gust = field;
 		// Waves rolling downwind through the field a few metres apart, as over water.
 		// Noise bends their fronts so no two are alike, and they run in sets. Each blade
 		// is a beat ahead of the wave or behind it.
@@ -108,9 +107,20 @@ void vertex() {
 	vec3 wp = origin + local;
 	float hfac = clamp(VERTEX.y / sway_height, 0.0, 1.6);
 	hfac *= hfac;
-	float gust = sin(TIME * 0.6 + wp.x * 0.045 + wp.z * 0.037) * 0.5 + 0.5;
 	vec2 wind = vec2(sin(TIME * 1.9 + wp.x * 0.43 + wp.z * 0.31 + own), cos(TIME * 1.45 + wp.x * 0.27 - wp.z * 0.39 + own * 1.3));
-	wp.xz += wind * wind_strength * wind_gust * (0.35 + gust) * hfac * keep;
+	if (flow > 0.0) {
+		wp.xz += wind * wind_strength * force * (0.35 + field) * hfac * keep;
+	} else {
+		// A frond is held at its foot and free at its tip (UV.y runs along it), so the
+		// crown of a tree fern stays on its trunk. It tosses, is pressed downwind and
+		// dips a little when a gust is on it, each frond in its own time.
+		float tip = UV.y * UV.y * 1.4;
+		float mine = own + origin.x * 0.71 + origin.z * 0.93 + atan(VERTEX.z, VERTEX.x) * 2.0;
+		vec2 toss = vec2(sin(TIME * 2.3 + mine), cos(TIME * 1.7 + mine * 1.3));
+		float press = wind_strength * force * tip * keep;
+		wp.xz += (wind * 0.5 + toss * 0.5) * press * (0.4 + 1.1 * field) + wind_dir * press * (0.3 + 1.9 * field);
+		wp.y -= press * (0.1 + 0.6 * field) + sin(TIME * 2.9 + mine) * press * 0.35;
+	}
 	if (bend_radius > 0.0) {
 		// The plants part around the player. Running hard pushes a wider, flatter hollow.
 		float reach = bend_radius * (1.0 + 1.4 * rush);

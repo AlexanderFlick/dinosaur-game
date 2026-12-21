@@ -63,6 +63,26 @@ static var _trees: Array[Dictionary] = []
 static var _materials: Dictionary = {}
 static var _card_mesh: ArrayMesh
 static var _sapling_mesh: ArrayMesh
+static var _wind_tex: NoiseTexture2D
+
+
+## The drifting noise that every plant takes its gusts from (shaders/wind_field.gdshaderinc):
+## one texture for the grass, the ferns and the trees, so that they all feel the same gust.
+static func wind_texture() -> NoiseTexture2D:
+	if _wind_tex != null:
+		return _wind_tex
+	var noise := FastNoiseLite.new()
+	noise.seed = 9
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 3
+	noise.frequency = 0.011
+	_wind_tex = NoiseTexture2D.new()
+	_wind_tex.width = 256
+	_wind_tex.height = 256
+	_wind_tex.seamless = true
+	_wind_tex.noise = noise
+	return _wind_tex
 
 
 ## TREES with the meshes loaded: each entry gains "near" and "mid".
@@ -91,6 +111,7 @@ static func materials() -> Array:
 static func twig_material(albedo: Texture2D, normal: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/tree_twig.gdshader")
+	m.set_shader_parameter("wind_tex", wind_texture())
 	m.set_shader_parameter("albedo_tex", albedo)
 	if normal != null:
 		m.set_shader_parameter("normal_tex", normal)
@@ -100,6 +121,7 @@ static func twig_material(albedo: Texture2D, normal: Texture2D = null) -> Shader
 static func bark_material(albedo: Texture2D, normal: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/tree_bark.gdshader")
+	m.set_shader_parameter("wind_tex", wind_texture())
 	m.set_shader_parameter("albedo_tex", albedo)
 	if normal != null:
 		m.set_shader_parameter("normal_tex", normal)
@@ -113,6 +135,7 @@ static func card_mesh() -> ArrayMesh:
 		return _card_mesh
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/tree_card.gdshader")
+	mat.set_shader_parameter("wind_tex", wind_texture())
 	mat.set_shader_parameter("card_tex", load(DIR + "tree_cards.png"))
 	mat.set_shader_parameter("card_normals", load(DIR + "tree_cards_n.png"))
 	mat.set_shader_parameter("grid", Vector2(CARD_COLUMNS, CARD_ROWS))
@@ -131,6 +154,7 @@ static func sapling_mesh() -> ArrayMesh:
 		return _sapling_mesh
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/tree_cross.gdshader")
+	mat.set_shader_parameter("wind_tex", wind_texture())
 	mat.set_shader_parameter("card_tex", load(DIR + "sapling_cards.webp"))
 	mat.set_shader_parameter("grid", Vector2(SAPLING_COLUMNS, 2))
 	var half := SAPLING_WIDTH * 0.5
@@ -157,6 +181,7 @@ static func release() -> void:
 	_materials.clear()
 	_card_mesh = null
 	_sapling_mesh = null
+	_wind_tex = null
 
 
 static func _material(key: String) -> ShaderMaterial:

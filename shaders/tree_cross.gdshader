@@ -5,10 +5,10 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_a
 // (baked by the gallery's --bake-saplings). custom.r is which sapling, custom.g its tint.
 // UV2.x says which of the two cards a vertex belongs to, and so which view it shows.
 
-global uniform float wind_gust;
+#include "res://shaders/wind_field.gdshaderinc"
+
 uniform sampler2D card_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 grid = vec2(6.0, 2.0);
-uniform vec2 wind_dir = vec2(0.82, 0.57);
 // Beyond this distance a sapling is not drawn; it shrinks into the ground just before.
 uniform float reach = 100.0;
 
@@ -18,10 +18,13 @@ void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float phase = origin.x * 0.61 + origin.z * 0.43;
 	vec3 local_wind = normalize(vec3(wind_dir.x, 0.0, wind_dir.y) * mat3(MODEL_MATRIX));
+	// A sapling is whippy: it goes over with each gust, nods about that, and shivers.
 	float h = max(VERTEX.y, 0.0);
-	float pulse = 0.5 + 0.5 * sin(TIME * 1.3 + phase) * sin(TIME * 0.41 + phase * 1.7);
-	VERTEX += local_wind * (h * h * 0.05 * wind_gust * pulse);
-	VERTEX.xz += vec2(sin(TIME * 2.6 + phase), cos(TIME * 2.1 + phase)) * (0.012 * h * wind_gust);
+	float force = wind_force();
+	float gust = wind_at(origin.xz);
+	float nod = sin(TIME * 2.1 + phase) * 0.6 + sin(TIME * 3.3 + phase * 1.7) * 0.4;
+	VERTEX += local_wind * (h * h * 0.16 * force * (0.2 + 0.8 * gust + nod * (0.25 + 0.3 * gust)));
+	VERTEX.xz += vec2(sin(TIME * 4.6 + phase), cos(TIME * 3.9 + phase)) * (0.02 * h * force * (0.4 + 0.6 * gust));
 	// Shade as one rounded little tree rather than two flat cards.
 	NORMAL = normalize(vec3(VERTEX.x * 1.4, 0.55, VERTEX.z * 1.4));
 	UV = vec2((floor(INSTANCE_CUSTOM.r + 0.5) + UV.x) / grid.x, (UV2.x + UV.y) / grid.y);

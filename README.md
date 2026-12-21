@@ -139,6 +139,12 @@ As the hunter (menu, Settings, "Play as"):
   blade is a beat ahead of its neighbour or behind, springs back past upright, swings
   across the wind and quivers while a gust has hold of it. Patches grow taller or drier
   than others, and it parts around the player. Storm light lays it almost flat.
+- **Wind in the trees**: the gust that crosses the field is the same one in the trees
+  when it reaches them. A fir or pine leans with it and rocks slowly about that lean,
+  its boughs ride up and down and are pressed downwind (more the further out from the
+  trunk, each in its own time), and its foliage shivers. Saplings go over with each
+  gust and nod; fern, tree-fern and cycad fronds toss from their tips while their feet
+  stay put. Far trees drawn as cards bend the same way as the full tree.
 - **Detail by distance**: nothing is drawn in full unless it is near the player and in
   view. See [What gets drawn](#what-gets-drawn).
 - **Sky and mood lighting**: five moods (Golden hour, Ember dusk, Moonlit, Misty dawn,
@@ -264,6 +270,14 @@ tools/launcher/             the Windows desktop launcher
   speed and size), `quiver` the flutter, `swing` the sway across the wind, and `force`
   how much each mood's wind counts. The dark ground under the grass is `under` in
   `shaders/terrain.gdshader`.
+- **Wind**: `shaders/wind_field.gdshaderinc` is the wind itself, shared by everything
+  that grows: `wind_layers()` is where the gusts are and how fast they drift,
+  `wind_force()` what each mood's wind amounts to, and `trunk_bend()` how far a whole
+  tree leans and rocks. `shaders/tree_wind.gdshaderinc` has the boughs (`ride`, and the
+  press downwind) and the foliage's flutter; the sapling's nod is in
+  `shaders/tree_cross.gdshader`; how much fronds toss is the wind number given to
+  `_frond_material()` in `scripts/world/vegetation.gd`. Each mood's wind strength is
+  `wind` in `MOODS` (`scripts/world/atmosphere.gd`).
 - **How far detail reaches**: `TREE_NEAR` and the `level_ends` of each ground-cover
   layer, in the same file. For the scanned trees: `SCAN_NEAR`, `SCAN_MID` and
   `SAPLING_REACH`.
@@ -440,9 +454,10 @@ switches the voice off.
   each level of detail from the same viewpoints, with close-ups of a pine, a young fir
   and a patch of saplings. Add `--mood=4` for neutral light. `--bake-cards=C:/tmp/cards`
   re-makes the pictures used for distant trees.
-- **Grass**: `--grass=C:/tmp/grass` on the gallery looks out over the field from standing
-  height. Add `--frames=36` and run with `--fixed-fps 12` for three seconds of the wind,
-  frame by frame.
+- **Grass and wind**: `--grass=C:/tmp/grass` on the gallery looks out over the field from
+  standing height. Add `--frames=36` and run with `--fixed-fps 12` for three seconds of
+  the wind, frame by frame. `--at=trees` looks up into the nearest stand of trees
+  instead.
 - **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
 
   ```
