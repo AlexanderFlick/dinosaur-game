@@ -132,9 +132,11 @@ hunter" says how it plays and where to tune it. Read both before touching it.
   `godotengine/godot-builds` releases on GitHub, and needs `DOTNET_ROOT` set.
 - His desktop launcher (`tools/launcher/Raptor Pack.cmd`, a copy of what is on his
   Desktop) runs `tools/build_gun.ps1` before it starts the game. PowerShell cannot be
-  run in a session, so that script and the launcher's new step were written without
-  being run: the step is wrapped so that nothing in it can stop the game starting.
-  Keep launcher changes that small, and ask him what the window said.
+  run in a session, so both were written without being run; they then worked on his PC
+  the first time (21 Dec 2026: `.godot\mono\temp\bin\Debug\RaptorPack.dll` appeared
+  when he next started the game, which is how to tell from the device shell). The step
+  is wrapped so that nothing in it can stop the game starting. Keep launcher changes
+  that small, and check for that file's date after he has played.
 - Pictures with the rifle in view are very slow on the software renderer (its own
   viewport with 4x MSAA and occlusion): the 18-second hunter run took over seven
   minutes for four pictures. Take only the picture that is needed.
