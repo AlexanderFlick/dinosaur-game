@@ -244,6 +244,7 @@ func _pack_plan() -> void:
 	PackMember.yield_count = 0
 	PackMember.greet_count = 0
 	PackMember.snap_count = 0
+	PackVoice.said = {}
 	for m: PackMember in Game.pack.members:
 		m.died.connect(func(a: DinoAgent, killer: Node3D) -> void:
 			print("AUTOTEST pack: %s died at %.1f s, killed by %s" % [a.name, _t, (String(killer.name) if killer != null else "nothing")]))
@@ -326,6 +327,7 @@ func _pack_plan() -> void:
 			var pl: RaptorPlayer = Game.player
 			_held_at = pl.global_position
 			Game.pack.order_hold(pl.global_position, pl.heading())
+			Game.pack.acknowledge("hold")
 			_press("move_forward", true)],
 		[34.0, func() -> void:
 			_press("move_forward", false)
@@ -377,6 +379,14 @@ func _pack_plan() -> void:
 				_failures.append("no two raptors squabbled (%d started, %d gave way)" % [PackMember.squabble_count, PackMember.yield_count])
 			if PackMember.greet_count < 1:
 				_failures.append("no raptor came over to the player after the kill")
+			# The pack's voice: every file found, and each of these said at least once.
+			var said: Dictionary = PackVoice.said
+			print("AUTOTEST pack voice: ", said)
+			if Game.voice == null or not Game.voice.missing.is_empty():
+				_failures.append("the pack's voice is missing files: %s" % (str(Game.voice.missing) if Game.voice != null else "all of it"))
+			for kind: String in ["growl", "snarl", "snap", "chirp", "trill", "alarm", "chuff"]:
+				if int(said.get(kind, 0)) < 1:
+					_failures.append("no raptor made a %s" % kind)
 			_finish()],
 	]
 

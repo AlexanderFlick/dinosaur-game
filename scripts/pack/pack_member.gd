@@ -247,6 +247,9 @@ var _growl_cd := 0.0
 var ident := 0
 var given_name := ""
 var identity: Dictionary = {}
+## Its voice (see PackVoice): how high it speaks, and what it speaks through.
+var voice_pitch := 1.0
+var voice_player: AudioStreamPlayer3D
 # Orders.
 var _flanking := false
 var _flank_ready := false
@@ -308,6 +311,13 @@ func boldness() -> float:
 	return _bold
 
 
+## Make a sound (see PackVoice for the kinds). `db` louder or softer than usual, `delay`
+## seconds from now.
+func say(kind: String, db: float = 0.0, delay: float = 0.0) -> void:
+	if Game.voice != null:
+		Game.voice.say(self, kind, db, delay)
+
+
 ## What it is to the pack, in a word: for the nameplate.
 func role_word() -> String:
 	if manager != null and manager.lead == self:
@@ -332,8 +342,7 @@ func alarm_call() -> void:
 		return
 	body.act("call")
 	_call_in = randf_range(5.0, 12.0)
-	if Game.audio != null:
-		Game.audio.play("chirp", global_position, -5.0, 0.75)
+	say("alarm")
 
 
 func run_speed() -> float:
@@ -405,6 +414,8 @@ func on_shot(at: Vector3, startle: bool) -> void:
 	snap_count += 1
 	if startle and speed < 3.0:
 		body.anim_flinch = 0.7
+		if randf() < 0.3:
+			say("chirp", 0.0, randf_range(0.05, 0.3))
 
 
 func feed_on(carcass: DinoAgent) -> void:
@@ -563,10 +574,12 @@ func _physics_process(delta: float) -> void:
 	if _call_in <= 0.0:
 		_call_in = randf_range(7.0, 20.0)
 		# Standing about, a call can be seen as well as heard.
+		# (Heard less often than seen: six raptors barking every few seconds is a kennel.
+		# The pack's small talk is PackManager._chatter.)
 		if _idle_on and _rest == 0 and speed < 0.5 and randf() < 0.5:
 			body.act("call")
-		if Game.audio != null:
-			Game.audio.play("chirp", global_position, -10.0, randf_range(0.9, 1.3))
+			if randf() < 0.35 and not Game.player.stalking:
+				say("bark", -4.0, 0.25)
 
 
 func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
@@ -842,6 +855,7 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 			while not _snaps.is_empty() and float(_snaps[0]) >= _act_left:
 				_snaps.pop_front()
 				_bite_anim = 1.0
+				say("snap")
 				if dm.length() < 3.2:
 					_mate.snapped_at(self)
 			if dm.length() > 2.2:
@@ -869,6 +883,7 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 					# The boldest finish with a bark.
 					if _bold > 0.7 and randf() < 0.5:
 						body.act("call")
+						say("bark", 0.0, 0.2)
 				_set_act(Act.LOOK, randf_range(1.5, 3.5))
 				return Vector3.ZERO
 			if _act == Act.GROWL:
@@ -1049,6 +1064,7 @@ func squabble_with(loser: PackMember) -> void:
 	_rest = 0
 	_mate = loser
 	_set_act(Act.SQUABBLE, SQUABBLE_SECONDS)
+	say("snarl")
 	# When the snaps come, as seconds left on the squabble.
 	_snaps = [SQUABBLE_SECONDS - 0.6, SQUABBLE_SECONDS - 1.3]
 
@@ -1067,22 +1083,26 @@ func snapped_at(by: PackMember) -> void:
 	body.anim_flinch = 1.0
 	if by.rank() - rank() < 0.2 and randf() < 0.6:
 		_bite_anim = 0.9
+		say("snarl", -3.0, 0.12)
+	else:
+		say("yelp", -7.0, 0.08)
 
 
 ## Turn to the player and watch him for a while.
 func _start_watch(seconds: float) -> void:
 	_set_act(Act.WATCH, seconds)
 	watch_count += 1
+	# Being stared at, the less bold ones hiss instead of growling.
+	if _stared > 0.0 and _bold < 0.6 and randf() < 0.4:
+		say("hiss", 0.0, 0.3)
 
 
-## Turn to the player and growl at him: head low, hackles down, jaws parted. (Seen, not
-## heard, while the game's sound is switched off.)
+## Turn to the player and growl at him: head low, hackles down, jaws parted.
 func _start_growl() -> void:
 	_stared = 0.0
 	_set_act(Act.GROWL, randf_range(float(GROWL_SECONDS[0]), float(GROWL_SECONDS[1])))
 	growl_count += 1
-	if Game.audio != null:
-		Game.audio.play("rex_growl", global_position, -8.0, randf_range(1.5, 1.9))
+	say("growl", 0.0, 0.2)
 
 
 ## True when the player is looking straight at this raptor from close enough to matter.
@@ -1196,6 +1216,8 @@ func _greet(player: RaptorPlayer, delta: float) -> Vector3:
 		_greet_left = minf(_greet_left, GREET_SECONDS)
 		greet_count += 1
 		body.act("call")
+		say("trill")
+		say("chirp", 2.0, 0.95)
 	# Square up to him.
 	if to_p.length() > 0.5 and absf(angle_difference(yaw, atan2(-to_p.x, -to_p.z))) > 0.4:
 		return to_p.normalized() * 0.7
@@ -1317,11 +1339,11 @@ func _bite(tgt: DinoAgent) -> void:
 	tgt.take_damage(float(spec["damage"]) * size * manager.damage_mult(), self, "bite")
 	if Game.fx != null:
 		Game.fx.blood(tgt.closest_on_spine(global_position), Vector3.UP, 0.6)
-	if Game.audio != null:
-		Game.audio.play("bite", global_position, -9.0, randf_range(1.0, 1.25))
+	say("snarl" if randf() < 0.3 else "snap", -3.0)
 
 
 func _start_latch(tgt: DinoAgent) -> void:
+	say("snarl")
 	mode = Mode.LATCH
 	_latch_time = randf_range(1.6, 2.6)
 	_latch_bite = 0.3
@@ -1426,11 +1448,12 @@ func _on_hurt(_amount: float, attacker: Node3D, kind: String) -> void:
 	_regen_wait = 8.0
 	if kind != "bleed" and manager != null:
 		manager.on_member_hurt(self, attacker)
-	if Game.audio != null and kind != "bleed":
-		Game.audio.play("chirp", global_position, -6.0, 0.7)
+	if kind != "bleed" and health > 0.0:
+		say("yelp")
 
 
 func _on_death(_killer: Node3D) -> void:
+	say("shriek")
 	meat = 0.0
 	_drop_token()
 	if manager != null:

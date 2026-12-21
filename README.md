@@ -83,8 +83,7 @@ As the hunter (menu, Settings, "Play as"):
   you stand still they go to their own spots and look about, sniff, wander, sit or lie
   down, play-chase and call, and they mind you: they look at you, turn and watch you
   back when you look at one of them, and the bold ones growl at you (stare one down, or
-  aim the rifle at it, and it growls sooner). The growl is seen, not heard, while the
-  game's sound is off. They notice
+  aim the rifle at it, and it growls sooner). They notice
   prey unasked (one creeps forward and points) and bunch up to watch a Tyrannosaurus.
   They run prey down and cut it off, and take turns leaping onto big game while the
   rest circle out of reach.
@@ -99,6 +98,14 @@ As the hunter (menu, Settings, "Play as"):
   first shot after a quiet spell makes them start). Get hurt and they close up round
   you, watching whatever did it, while the bolder half go for it. After a kill one of
   them runs over to you, looks up and calls before it goes to feed.
+- **The pack's voice**: the pack is the one thing in the world that is heard (besides the
+  rifle). Each raptor speaks from its own head at its own pitch, smaller animals higher
+  and the lead a little lower. They growl at you, hiss when stared at, snarl and snap
+  jaws in a squabble (the loser yelps), chirp to each other on the run and answer, make
+  small noises standing about, bark when sent in, chuff when told to flank or hold,
+  call the alarm when a Tyrannosaurus shows or you are hurt, trill at you after a
+  kill, yelp when hurt and shriek when they die. They are silent while you stalk or
+  crouch and while they wait in a flank. "Pack sounds" in Settings switches it off.
 - **Individuals**: every pack raptor is somebody. Look at one and its name shows over its
   back, with what it is to the pack (the lead, shadow, flanker, scout, straggler,
   restless), what marks it out, and its health if it is hurt. Each has its own marking
@@ -371,12 +378,24 @@ godot --path . res://scenes/dev_gallery.tscn -- --perf --quality=2
 
 ## Sound
 
-Sound is switched off. The first build synthesised every sound in code, and those were
-placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the top of
-`scripts/game.gd` to bring it back.
+The world is silent, with two exceptions. The first build synthesised every sound in
+code, and those were placeholders; that code is still there (set `SOUND_ENABLED` to
+`true` near the top of `scripts/game.gd` to bring it back).
 
-The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
-`gun/data/sounds.json`) play. The volume slider in the menu's Settings tab sets how loud.
+- **The hunter's rifle** plays its own sounds (the lab's, synthesised from
+  `gun/data/sounds.json`).
+- **The pack's voice**: 26 short sounds in `assets/voice/` (growls, snarls, jaw snaps,
+  barks, alarm calls, chirps, trills, chuffs, yelps, a shriek, hisses), played by
+  `scripts/pack/pack_voice.gd`. They are made here, not recorded:
+  `tools/voice/make_pack_voice.py` builds each one the way a throat does, a train of
+  pulses shaped by a few resonances with breath on top, and prints where each sound's
+  energy sits. Change a sound's numbers there and run it again (it needs numpy and
+  scipy), or replace any file with a recording of the same name. `KINDS` in
+  `pack_voice.gd` sets how loud each kind is and how far it carries; `CHATTER_*` in
+  `scripts/pack/pack_manager.gd` sets how often the pack talks.
+
+The volume slider in the menu's Settings tab sets how loud both are, and "Pack sounds"
+switches the voice off.
 
 ## Developer tools
 
@@ -423,7 +442,8 @@ The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
 ## Not built yet
 
 - Models for the triceratops and gallimimus, first-person claws from the raptor model
-  (the snout is; the claws are still generated), and recorded sound.
+  (the snout is; the claws are still generated), and recorded sound (the pack's voice
+  is synthesised; the other animals and the world are silent).
 - More scanned plants. Poly Haven also has two tree stumps that would go in the same
   way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
 - For the hunter: a body and a shadow, friendly fire, more guns, cover for animals to run

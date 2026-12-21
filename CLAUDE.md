@@ -13,8 +13,9 @@ project layout and where to tune things. Read it first.
 - Grass like Ghost of Tsushima (first pass done; he has not yet said how it feels in
   motion, so ask before reworking it).
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
-  until he asks. The hunter's rifle plays its own sounds (asked 21 Dec 2026, he chose
-  "Gun sounds only"); the animals and the world stay silent.
+  until he asks. Two things are heard: the hunter's rifle (asked 21 Dec 2026, he chose
+  "Gun sounds only") and, since he said yes to "sound for the pack only", the raptor
+  pack's own voice (see "The pack"). The other animals and the world stay silent.
 - Real models instead of generated ones. Poly Haven's firs, pines, young trees and
   saplings are in (see below); he liked those trees. He bought a dinosaur pack: the
   raptor and T. rex from it are in (see "Dinosaur models").
@@ -348,7 +349,7 @@ where the tuning tables are.
   player (glances on the run, `GLANCE_*`; looking at him when idle, `MIND_PLAYER`;
   `Act.WATCH` when he looks at one, `STARE_*`; `Act.GROWL` from the bold ones,
   unprompted or after a long stare or an aimed rifle, `GROWL_*`). The growl is a pose
-  (head low, jaws parted and shivering) with no sound: sound is off. Ask how the
+  (head low, jaws parted and shivering), and since the voice went in, a sound. Ask how the
   swing reads at a sprint (about 20 degrees each side in the test) before turning it
   up or down.
 - He then said of five further ideas (sound for the pack only; reacting to what he
@@ -392,6 +393,17 @@ where the tuning tables are.
     scars are thin and nobody has seen whether they read at playing distance; pale
     bands were the loudest marking and were eased off. Names avoid the film's
     raptors on purpose.
+  - The voice: `scripts/pack/pack_voice.gd` (`Game.voice`, `PackMember.say(kind)`)
+    plays the files in `assets/voice/`, which `tools/voice/make_pack_voice.py`
+    synthesises (made here, so they may be committed; a recording put in their
+    place must be CC0 or his own). Nobody has heard them: a session has no ears.
+    They were checked by where their energy sits and by their spectrograms only, so
+    his verdict is the first real one, and he had the first build's placeholder
+    sounds taken out, so expect to retune or replace. First try put the breath
+    noise in at a fixed level, which drowned the voice (a snarl was mostly hiss):
+    `with_air` levels both first. The pack is silent while he stalks and while it
+    waits in a flank. A sound still playing when a run quits leaves the same
+    harmless "ObjectDB instances leaked" warning as the rifle's.
   - A chance event must not fail a test. Whether two raptors squabble in ten
     seconds is about nine in ten, so the pack test starts one itself if none has
     happened; a wild Tyrannosaurus broke off the flank about one run in ten, so the
@@ -425,8 +437,8 @@ which waits.
 - A small log the game writes each time it is played (frame rate, graphics card,
   settings), so that performance on his machine is known without asking. Proposed to
   him and agreed in principle; not built.
-- Sound, including the wind and footfalls that would sell speed: he wants to tinker with
-  it later.
+- Sound for the rest of the game, including the wind and footfalls that would sell
+  speed: he wants to tinker with it later. (The pack has its voice.)
 - Files sent to his PC with `device_commit_files` gain a small content-credentials
   chunk if they are images (the pixels are unchanged). Harmless, but it means a copied
   image will not match its checksum.

@@ -62,6 +62,8 @@ var pack: PackManager
 var wildlife: Wildlife
 var fx: Fx
 var audio: AudioBank
+## The pack's voice: the one part of the game's sound that is on (see PackVoice).
+var voice: PackVoice
 var hud: Hud
 ## How fast every animal moves, as a share of its species' speeds. 1 when you are a raptor;
 ## Main sets it lower for the hunter (HunterPlayer.ANIMAL_PACE), who is on foot.
@@ -105,6 +107,8 @@ static func default_settings() -> Dictionary:
 		# Play as the hunter (a person with a rifle leading the pack) instead of a raptor.
 		# Needs the .NET edition of Godot; see HunterPlayer.available().
 		"hunter": false,
+		# The pack's own voice (growls, barks, chirps). The rest of the game's sound is off.
+		"pack_voice": true,
 	}
 
 

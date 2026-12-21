@@ -21,6 +21,13 @@ const GUARD_SECONDS := 7.0
 const FLANK_WAIT := 25.0
 ## The wait (s) between two squabbles anywhere in the pack: shortest and longest.
 const SQUABBLE_EVERY := [14.0, 30.0]
+## The pack's small talk (see _chatter): the wait (s) between two sounds, shortest and
+## longest, while it stands about, while it runs with the player, and in a fight.
+const CHATTER_IDLE := [4.0, 9.0]
+const CHATTER_RUN := [3.5, 8.0]
+const CHATTER_HUNT := [1.6, 3.6]
+## How often a chirp on the run is answered by another raptor.
+const CHATTER_ANSWER := 0.55
 
 var members: Array[PackMember] = []
 var focus: DinoAgent
@@ -60,6 +67,7 @@ var _calm_time := 0.0
 var _flank_time := 0.0
 var _flank_told := false
 var _greeted: DinoAgent
+var _chatter_in := 5.0
 ## The numbers (see PackIdentity) of raptors that have died: never given out again.
 var _fallen: Dictionary = {}
 
@@ -96,6 +104,10 @@ func _spawn(i: int, pos: Vector3) -> PackMember:
 	m.given_name = String(m.identity["name"])
 	m.setup(Species.RAPTOR, Game.pack_look(who), terrain, veg)
 	m.init_member(self, i)
+	# Its own voice: the smaller the higher, and no two quite alike.
+	var vr := RandomNumberGenerator.new()
+	vr.seed = 31337 * (who + 1)
+	m.voice_pitch = clampf(1.0 + (0.95 - m.size) * 0.9, 0.88, 1.15) * vr.randf_range(0.95, 1.06)
 	m.global_position = terrain.snap(pos)
 	m.yaw = randf() * TAU
 	m.rotation.y = m.yaw
@@ -227,6 +239,69 @@ func recall() -> void:
 			m.set_target(null)
 
 
+## The pack answers an order from the player: "go", "flank", "hold" or "come". A go is
+## barked; a flank or a hold is taken quietly.
+func acknowledge(order: String) -> void:
+	var first := lead if (lead != null and lead.alive) else _any_member(null)
+	if first == null:
+		return
+	var second := _any_member(first)
+	match order:
+		"go":
+			first.say("bark", 0.0, 0.12)
+			if second != null:
+				second.say("snarl", -2.0, 0.4)
+		"flank", "hold":
+			first.say("chuff", 0.0, 0.15)
+			if second != null:
+				second.say("chuff", -2.0, 0.45)
+		_:
+			first.say("chirp", 3.0, 0.15)
+			if second != null:
+				second.say("chirp", 1.0, 0.5)
+
+
+func _any_member(but: PackMember) -> PackMember:
+	var pool: Array[PackMember] = []
+	for m in members:
+		if m.alive and m != but:
+			pool.append(m)
+	return pool[randi() % pool.size()] if not pool.is_empty() else null
+
+
+## The pack's small talk: who says something next, and what. Silent while the player is
+## stalking or the pack is waiting in a flank (a hunt is no time for talk), short chirps
+## answered across the pack on the run, soft noises standing about, snarls in a fight.
+func _chatter(player: RaptorPlayer) -> void:
+	var gap: Array = CHATTER_IDLE
+	if player.stalking or flanking or not player.alive:
+		pass
+	elif focus != null and is_instance_valid(focus) and focus.alive:
+		gap = CHATTER_HUNT
+		var hunters: Array[PackMember] = []
+		for m in members:
+			if m.alive and m.mode == PackMember.Mode.HUNT:
+				hunters.append(m)
+		if not hunters.is_empty():
+			hunters[randi() % hunters.size()].say("snarl" if randf() < 0.6 else "bark", -3.0)
+	elif still_time <= 0.0:
+		gap = CHATTER_RUN
+		var caller := _any_member(null)
+		if caller != null and caller.mode == PackMember.Mode.FOLLOW:
+			caller.say("chirp")
+			var other := _any_member(caller)
+			if other != null and randf() < CHATTER_ANSWER:
+				other.say("chirp", -1.0, randf_range(0.3, 0.7))
+	else:
+		# Standing about: mostly chirps and clicks, now and then a chuff or a trill.
+		# (A raptor that is sitting or lying keeps quiet.)
+		var idler := _any_member(null)
+		if idler != null and idler.is_free_to_play():
+			var roll := randf()
+			idler.say("chirp" if roll < 0.6 else ("chuff" if roll < 0.85 else "trill"), -2.0)
+	_chatter_in = randf_range(float(gap[0]), float(gap[1]))
+
+
 ## How many raptors are on station for a flank, and how many were sent.
 func flank_count() -> Vector2i:
 	var ready := 0
@@ -246,8 +321,7 @@ func rally(seconds: float) -> void:
 			m.mode = PackMember.Mode.FOLLOW
 		if m.alive and randf() < 0.6:
 			m.body.act("call")
-			if Game.audio != null:
-				Game.audio.play("chirp", m.global_position, -4.0, randf_range(0.8, 1.1))
+			m.say("bark", 0.0, randf_range(0.1, 0.9))
 
 
 func scatter(from: Vector3, seconds: float) -> void:
@@ -278,6 +352,8 @@ func defend_against(attacker: DinoAgent) -> void:
 
 ## The player was hurt: close up round him for a while, and go for whatever did it.
 func _on_player_attacked(attacker: Node3D, _amount: float) -> void:
+	if guard <= 0.0 and lead != null and lead.alive:
+		lead.say("alarm", 0.0, 0.15)
 	guard = GUARD_SECONDS
 	guard_from = attacker
 	for m in members:
@@ -425,6 +501,9 @@ func _physics_process(delta: float) -> void:
 		_pick_lead()
 	if flanking:
 		_flank_tick(delta)
+	_chatter_in -= delta
+	if _chatter_in <= 0.0:
+		_chatter(player)
 	if player.horizontal_speed() < PackMember.IDLE_SPEED and player.alive:
 		still_time += delta
 	else:

@@ -289,6 +289,7 @@ func _attack_input(_delta: float) -> void:
 	if Input.is_action_just_pressed("roar") and roar_cd <= 0.0 and Game.pack != null:
 		roar_cd = 1.0
 		Game.pack.recall()
+		Game.pack.acknowledge("come")
 		if Game.hud != null:
 			Game.hud.toast("Pack: to me")
 

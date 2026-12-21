@@ -381,11 +381,17 @@ func _build_settings() -> Control:
 	var rush := _slider(0.0, 1.5, 0.05, func(v: float) -> void: _set_setting("speed_feel", v))
 	rush.set_meta("setting", "speed_feel")
 	_field(grid, "Sense of speed", rush)
-	# The game's own sound is off, but the hunter's rifle is heard.
-	if Game.SOUND_ENABLED or HunterPlayer.available():
-		var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
-		vol.set_meta("setting", "volume")
-		_field(grid, "Volume", vol)
+	# The game's own sound is off, but the pack and the hunter's rifle are heard.
+	var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
+	vol.set_meta("setting", "volume")
+	_field(grid, "Volume", vol)
+	var pack_voice := CheckBox.new()
+	pack_voice.text = "growls, barks and chirps"
+	pack_voice.set_meta("setting", "pack_voice")
+	pack_voice.toggled.connect(func(on: bool) -> void:
+		if not _syncing:
+			_set_setting("pack_voice", on))
+	_field(grid, "Pack sounds", pack_voice)
 	# Mood: the first entry lets the sky drift through all of them.
 	var mood := OptionButton.new()
 	mood.add_item("Drift through all")

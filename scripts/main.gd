@@ -69,6 +69,11 @@ func _ready() -> void:
 	Game.veg = veg
 	Game.fx = fx
 	Game.audio = audio
+	# The pack has a voice even while the rest of the game's sound is off.
+	var voice := PackVoice.new()
+	voice.name = "PackVoice"
+	add_child(voice)
+	Game.voice = voice
 
 	# Who you are: a raptor, or the hunter (a person with the rifle). The hunter needs
 	# the .NET edition of Godot with the game's C# built; without it you are a raptor.

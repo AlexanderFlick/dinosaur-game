@@ -692,23 +692,28 @@ func _pack_orders(reach: float) -> bool:
 		var t: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), reach, 0.965, false)
 		if t != null:
 			Game.pack.order_attack(t)
+			Game.pack.acknowledge("go")
 			said = "Pack: take down the %s" % String(t.spec["name"])
 		else:
 			Game.pack.recall()
+			Game.pack.acknowledge("come")
 			said = "Pack: to me"
 	elif Input.is_action_just_pressed("pack_flank"):
 		var t2: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), reach, 0.965, false)
 		if t2 != null:
 			Game.pack.order_flank(t2)
+			Game.pack.acknowledge("flank")
 			said = "Pack: flank the %s" % String(t2.spec["name"])
 		else:
 			said = "Flank what? Look at an animal first"
 	elif Input.is_action_just_pressed("pack_hold"):
 		if Game.pack.holding:
 			Game.pack.recall()
+			Game.pack.acknowledge("come")
 			said = "Pack: to me"
 		else:
 			Game.pack.order_hold(global_position, heading())
+			Game.pack.acknowledge("hold")
 			said = "Pack: hold here"
 	if said == "":
 		return false
@@ -729,6 +734,7 @@ func _roar() -> void:
 			Game.pack.rally(8.0)
 		else:
 			Game.pack.recall()
+			Game.pack.acknowledge("come")
 	if rally and Game.wildlife != null:
 		Game.wildlife.scare(global_position, 42.0)
 	if Game.hud != null:
