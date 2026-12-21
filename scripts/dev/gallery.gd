@@ -72,6 +72,8 @@ func _ready() -> void:
 		_run_moods(String(args["moods"]), origin, int(args.get("only", -1)))
 	elif args.has("perf"):
 		_run_perf(origin, String(args["perf"]))
+	elif args.has("grass"):
+		_run_grass(String(args["grass"]), origin, int(args.get("mood", 0)), int(args.get("frames", 1)))
 	elif args.has("dinos"):
 		_run_dinos(String(args["dinos"]), origin, int(args.get("mood", 0)), String(args.get("view", "")))
 	elif args.has("trees"):
@@ -610,6 +612,32 @@ func _run_perf(origin: Vector3, dir: String) -> void:
 			if dir.length() > 1:
 				vp.get_texture().get_image().save_png(dir.path_join("%s_%d.png" % [String(spot[0]), k]))
 	print("PERF average: visible %d tris  shadow %d tris  draw calls %d" % [total_vis / views, total_shadow / views, total_calls / views])
+	get_tree().quit()
+
+
+## --grass=<dir> looks out over the field from standing height, the view that the grass
+## is judged from: one picture, or with --frames=<n> that many in a row for a clip of the
+## wind (run with --fixed-fps 12 so that each frame is a twelfth of a second on).
+## --mood=<n> picks the light and the wind that goes with it.
+func _run_grass(dir: String, origin: Vector3, mood: int, frames: int) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	for b in bodies:
+		b.visible = false
+	atmosphere.set_mood(mood, 0.0)
+	# The same spot and heading as the fourth open view of --perf.
+	var base := origin
+	base.y = terrain.height_at(base.x, base.z) + 1.7
+	var yaw := 3.0 * PI * 0.5 + 0.3
+	cam.position = base
+	cam.look_at(base + Vector3(sin(yaw), -0.16, cos(yaw)) * 10.0, Vector3.UP)
+	veg.set_focus(cam.position)
+	for i in 12:
+		await get_tree().process_frame
+	for f in frames:
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join("grass_%03d.png" % f))
+	print("shot grass x", frames)
 	get_tree().quit()
 
 

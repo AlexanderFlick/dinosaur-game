@@ -192,9 +192,9 @@ func _cover(m: ShaderMaterial, channel: float, fade_start: float, fade_end: floa
 
 func _build_ground_cover(quality: int) -> void:
 	# Clumps of grass per square metre, and ferns per cell, for each graphics preset.
-	var grass_density: float = [3.5, 5.5, 7.5, 10.0][quality]
+	var grass_density: float = [4.0, 6.5, 8.5, 11.5][quality]
 	# Extra clumps per square metre in the few metres around the player, where gaps show.
-	var near_density: float = [5.0, 7.5, 10.0, 14.0][quality]
+	var near_density: float = [7.0, 10.5, 14.0, 19.0][quality]
 	var fern_count: int = [45, 79, 119, 161][quality]
 
 	var wind_noise := FastNoiseLite.new()
@@ -218,11 +218,11 @@ func _build_ground_cover(quality: int) -> void:
 	grass_mat.shader = load("res://shaders/grass.gdshader")
 	grass_mat.set_shader_parameter("color_root", Color(0.028, 0.05, 0.012))
 	grass_mat.set_shader_parameter("color_tip", Color(0.20, 0.31, 0.07))
-	grass_mat.set_shader_parameter("wind_strength", 0.05)
+	grass_mat.set_shader_parameter("wind_strength", 0.06)
 	grass_mat.set_shader_parameter("sway_height", GRASS_HEIGHT)
 	grass_mat.set_shader_parameter("bend_radius", 1.8)
 	grass_mat.set_shader_parameter("up_normal", 0.45)
-	grass_mat.set_shader_parameter("flow", 0.62)
+	grass_mat.set_shader_parameter("flow", 0.68)
 	grass_mat.set_shader_parameter("patch_height", 0.25)
 	grass_mat.set_shader_parameter("wind_tex", wind_tex)
 	grass_mat.set_shader_parameter("thin_start", GRASS_THIN_START)
@@ -238,8 +238,10 @@ func _build_ground_cover(quality: int) -> void:
 		"per_cell": int(grass_density * grass_cell * grass_cell),
 		# Full blades close by, simpler ones further out, and beyond the distance where
 		# the shader has thinned the field to half, single triangles at half the count.
+		# (Full blades only in the cells round the player: the near layer below covers
+		# the same ground, and the field's own count went up when it was thickened.)
 		"levels": blades, "fractions": [1.0, 1.0, 0.5],
-		"level_ends": [21.0, 1.0e9], "half_from": GRASS_THIN_END + 1.5,
+		"level_ends": [17.0, 1.0e9], "half_from": GRASS_THIN_END + 1.5,
 		"reach": grass_reach, "top": 1.6, "shadow_within": -1.0,
 		"s_min": 0.8, "s_max": 1.2,
 	})
@@ -424,31 +426,47 @@ func _cell_bounds(wx: float, wz: float, half: float, top: float) -> AABB:
 	return AABB(Vector3(-half - pad, lo - 1.5, -half - pad), Vector3(half * 2.0 + pad * 2.0, hi - lo + 3.0 + top, half * 2.0 + pad * 2.0))
 
 
-## One clump of grass blades at three levels of detail. Every level has the same blades
-## in the same places, so a clump does not visibly change when its level does.
+## One clump of grass at three levels of detail: eight tall blades and six short, broad
+## ones underneath that fill the clump's foot, which is what makes a field look thick
+## instead of like stalks standing in soil. Every level has the same tall blades in the
+## same places, so a clump does not visibly change when its level does. The short ones
+## are only in the first level: from further off the feet of the clumps are hidden behind
+## the grass in front, and they were a third of what the field cost to draw.
 func _make_grass_levels() -> Array[ArrayMesh]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var blades: Array[Dictionary] = []
-	for b in 8:
+	for b in 14:
+		var short := b >= 8
 		blades.append({
 			"angle": rng.randf() * TAU,
-			"base": Vector3(rng.randf_range(-0.24, 0.24), 0.0, rng.randf_range(-0.24, 0.24)),
-			"height": GRASS_HEIGHT * rng.randf_range(0.62, 1.0),
-			"width": rng.randf_range(0.011, 0.018),
-			"lean": rng.randf_range(0.07, 0.2),
+			"base": Vector3(rng.randf_range(-0.27, 0.27), 0.0, rng.randf_range(-0.27, 0.27)),
+			"height": GRASS_HEIGHT * (rng.randf_range(0.3, 0.52) if short else rng.randf_range(0.62, 1.0)),
+			"width": rng.randf_range(0.022, 0.034) if short else rng.randf_range(0.017, 0.029),
+			"lean": rng.randf_range(0.1, 0.24) if short else rng.randf_range(0.07, 0.24),
+			"short": short,
+			# For the wind (see foliage_common.gdshaderinc): a random number of its own,
+			# and how freely it bends.
+			"own": rng.randf(),
+			"bend": 0.6 if short else 1.0,
 		})
 	var out: Array[ArrayMesh] = []
-	for rows: int in [4, 2, 1]:
+	# Rows of vertices up a tall blade and up a short one, at each level.
+	for level: Array in [[3, 2], [2, 0], [1, 0]]:
 		var verts := PackedVector3Array()
 		var nrms := PackedVector3Array()
 		var uvs := PackedVector2Array()
 		var uv2s := PackedVector2Array()
+		var cols := PackedColorArray()
 		var idx := PackedInt32Array()
 		for blade: Dictionary in blades:
+			var rows: int = level[1] if bool(blade["short"]) else level[0]
+			if rows == 0:
+				continue
 			var face := Vector3(cos(blade["angle"]), 0.0, sin(blade["angle"]))
 			var side := Vector3(-face.z, 0.0, face.x)
 			var h: float = blade["height"]
+			var col := Color(float(blade["own"]), float(blade["bend"]), 0.0)
 			var start := verts.size()
 			for r in rows:
 				var t := float(r) / rows
@@ -462,10 +480,12 @@ func _make_grass_levels() -> Array[ArrayMesh]:
 					uvs.append(Vector2(0.5 + 0.5 * sgn, t))
 					# UV2 is the offset from the midrib, which lets the shader widen blades.
 					uv2s.append(Vector2(side.x, side.z) * (hw * sgn))
+					cols.append(col)
 			verts.append(blade["base"] + Vector3.UP * h + face * float(blade["lean"]))
 			nrms.append((face + Vector3.UP * 0.3).normalized())
 			uvs.append(Vector2(0.5, 1.0))
 			uv2s.append(Vector2.ZERO)
+			cols.append(col)
 			for r in rows - 1:
 				var a := start + r * 2
 				idx.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2])
@@ -477,6 +497,7 @@ func _make_grass_levels() -> Array[ArrayMesh]:
 		arrays[Mesh.ARRAY_NORMAL] = nrms
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		arrays[Mesh.ARRAY_COLOR] = cols
 		arrays[Mesh.ARRAY_INDEX] = idx
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

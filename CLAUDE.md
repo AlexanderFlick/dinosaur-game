@@ -10,8 +10,13 @@ project layout and where to tune things. Read it first.
 - "Hyper realistic", really satisfying movement, big jumps, fast running, a pack that
   moves around you like a school of fish, customization.
 - Dramatic skylines and lots of mood lighting (done: five moods, see README).
-- Grass like Ghost of Tsushima (first pass done; he has not yet said how it feels in
-  motion, so ask before reworking it).
+- Grass like Ghost of Tsushima. His verdict on the first pass (21 Dec 2026): "I want
+  the grass to look more realistic. That means thicket and also more motion with the
+  wind" (read as thicker), and "When you're done, send me a screenshot and we can
+  iterate". Second pass done and sent as a before-and-after picture and a clip: more
+  and broader blades with short ones filling each clump's foot, dark ground under the
+  grass, and waves, quiver and sway in the wind (README "Grass"). For grass he wants
+  pictures: send one with each change (`--grass=<dir>` on the gallery, a minute).
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks. Two things are heard: the hunter's rifle (asked 21 Dec 2026, he chose
   "Gun sounds only") and, since he said yes to "sound for the pack only", the raptor
@@ -196,8 +201,11 @@ hunter" says how it plays and where to tune it. Read both before touching it.
 
 ## What the world costs (High preset, average of eight views)
 
-About 1.81M triangles in the main view and 1.28M in the shadow pass, 867 draw calls
-(1,222 in the worst view), with every scanned tree and the saplings in. Before any
+About 2.07M triangles in the main view and 1.28M in the shadow pass, 867 draw calls
+(1,222 in the worst view), with every scanned tree and the saplings in. (1.81M before
+the grass was thickened on 21 Dec 2026. Its first version cost 2.42M: a third of that
+was the short blades drawn out to 43 m, where the grass in front hides them, so they
+are now only in the cells round the player.) Before any
 distance work it was 3.4M and 7.7M with 514 draw calls; with only the firs scanned it
 was 1.85M, 1.45M and 880. The map holds about 1,780 trees, of which 1,018 are scanned
 (501 firs, 253 pines, 166 young firs, 98 young pines), and 3,200 saplings. Draw calls

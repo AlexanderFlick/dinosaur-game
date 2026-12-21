@@ -65,27 +65,51 @@ void vertex() {
 	v_patch = 0.5;
 	float lean = 0.0;
 	vec3 wind3 = vec3(wind_dir.x, 0.0, wind_dir.y);
+	// Every plant moves in its own time (INSTANCE_CUSTOM.a is a random number per plant),
+	// and in grass every blade of a clump too (COLOR.r is a random number per blade;
+	// COLOR.g is how freely it bends: 1 for a tall blade, less for the short ones under it).
+	float own = INSTANCE_CUSTOM.a * 6.2832;
 	if (flow > 0.0) {
-		// Two layers of noise drifting downwind: broad fronts with ripples riding on them.
-		vec2 wuv = origin.xz * 0.006 - wind_dir * TIME * 0.045;
+		float blade = COLOR.r;
+		own += blade * 6.2832;
+		// Even a still day moves grass; a storm lays it flat.
+		float force = min(0.3 + 0.8 * wind_gust, 2.4);
+		// Gusts: two layers of noise drifting downwind, broad fronts with ripples on them.
+		vec2 wuv = origin.xz * 0.006 - wind_dir * TIME * 0.06;
 		float broad = textureLod(wind_tex, wuv, 0.0).r;
-		float ripple = textureLod(wind_tex, wuv * 3.7 + vec2(0.37, 0.11) - wind_dir * TIME * 0.03, 0.0).r;
-		v_gust = smoothstep(0.38, 0.70, broad * 0.72 + ripple * 0.28);
+		float ripple = textureLod(wind_tex, wuv * 3.7 + vec2(0.37, 0.11) - wind_dir * TIME * 0.05, 0.0).r;
+		float gust = smoothstep(0.36, 0.68, broad * 0.7 + ripple * 0.3);
+		// Waves rolling downwind through the field a few metres apart, as over water.
+		// Noise bends their fronts so no two are alike, and they run in sets. Each blade
+		// is a beat ahead of the wave or behind it.
+		float along = dot(origin.xz, wind_dir);
+		float warp = textureLod(wind_tex, origin.xz * 0.011 + vec2(0.11, 0.57), 0.0).r;
+		float beat = (INSTANCE_CUSTOM.a - 0.5) * 1.1 + (blade - 0.5) * 1.5;
+		float roll = sin(along * 0.52 - TIME * 3.3 + warp * 10.0 + beat) * 0.6
+			+ sin(along * 1.25 - TIME * 5.4 + warp * 17.0 + 1.7 + beat) * 0.4;
+		roll *= 0.35 + 0.65 * smoothstep(0.3, 0.65, ripple);
+		// And it quivers while the wind has hold of it.
+		float quiver = sin(TIME * (6.0 + 5.0 * blade) + own) * (0.035 + 0.1 * gust);
+		// How far over this blade is right now: the gust, the wave riding on it, the quiver.
+		float laid = 0.22 + 0.78 * gust + roll * 0.42 * (0.4 + 0.6 * gust) + quiver;
+		v_gust = clamp(laid, 0.0, 1.25);
 		v_patch = textureLod(wind_tex, origin.xz * 0.021 + vec2(0.63, 0.29), 0.0).r;
 		local.y *= mix(1.0 - patch_height, 1.0 + patch_height * 0.6, smoothstep(0.3, 0.7, v_patch));
-		// Lay the blade over, more towards the tip, keeping its length.
-		float h01 = clamp(VERTEX.y / sway_height, 0.0, 1.2);
-		lean = min(flow * (0.4 + 0.6 * v_gust) * min(wind_gust, 2.4) * h01, 1.35);
+		// Lay the blade over, more towards the tip, keeping its length. A blade springing
+		// back goes a little past upright. It swings across the wind as well.
+		float h01 = clamp(VERTEX.y / sway_height, 0.0, 1.2) * COLOR.g;
+		lean = clamp(flow * force * laid * h01, -0.3, 1.35);
+		float swing = sin(TIME * (1.1 + 0.9 * blade) + own * 1.7) * 0.15 * force * h01;
 		float y = local.y;
-		local += wind3 * (sin(lean) * y);
-		local.y = y * cos(lean);
+		local += wind3 * (sin(lean) * y) + vec3(-wind_dir.y, 0.0, wind_dir.x) * (sin(swing) * y);
+		local.y = y * cos(lean) * cos(swing);
 	}
 
 	vec3 wp = origin + local;
 	float hfac = clamp(VERTEX.y / sway_height, 0.0, 1.6);
 	hfac *= hfac;
 	float gust = sin(TIME * 0.6 + wp.x * 0.045 + wp.z * 0.037) * 0.5 + 0.5;
-	vec2 wind = vec2(sin(TIME * 1.9 + wp.x * 0.43 + wp.z * 0.31), cos(TIME * 1.45 + wp.x * 0.27 - wp.z * 0.39));
+	vec2 wind = vec2(sin(TIME * 1.9 + wp.x * 0.43 + wp.z * 0.31 + own), cos(TIME * 1.45 + wp.x * 0.27 - wp.z * 0.39 + own * 1.3));
 	wp.xz += wind * wind_strength * wind_gust * (0.35 + gust) * hfac * keep;
 	if (bend_radius > 0.0) {
 		// The plants part around the player. Running hard pushes a wider, flatter hollow.

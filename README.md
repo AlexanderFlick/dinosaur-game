@@ -131,10 +131,14 @@ As the hunter (menu, Settings, "Play as"):
   firs and 250 pines growing in their own stands, 260 young trees among them, and 3,200
   knee-high saplings underneath (twelve different trees and six saplings, each turned
   and scaled at random), with generated tree ferns and cycads.
-- **Grass**: long blades in clumps, after the fields in Ghost of Tsushima. The whole
-  field leans downwind, gusts cross it as moving bands of flattened, lighter grass,
-  patches grow taller or drier than others, and it parts around the player. Storm light
-  lays it almost flat.
+- **Grass**: a thick field of long blades, after the fields in Ghost of Tsushima. Each
+  clump is eight tall blades with six short broad ones filling its foot, and the ground
+  under it is dark thatch, so what shows between the blades reads as more grass. The
+  wind is never still in it: gusts cross the field as bands of flattened, lighter
+  grass, waves a few metres apart roll downwind through it as over water, and every
+  blade is a beat ahead of its neighbour or behind, springs back past upright, swings
+  across the wind and quivers while a gust has hold of it. Patches grow taller or drier
+  than others, and it parts around the player. Storm light lays it almost flat.
 - **Detail by distance**: nothing is drawn in full unless it is near the player and in
   view. See [What gets drawn](#what-gets-drawn).
 - **Sky and mood lighting**: five moods (Golden hour, Ember dusk, Moonlit, Misty dawn,
@@ -253,8 +257,13 @@ tools/launcher/             the Windows desktop launcher
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
 - **Grass**: the grass block in `_build_ground_cover()` in `scripts/world/vegetation.gd`
-  (density, reach, `flow` for how far it lies over, colours) and `GRASS_HEIGHT` at the
-  top of that file. Blade shape is in `_make_grass_levels()`.
+  (`grass_density` and `near_density` for how thick, reach, `flow` for how far it lies
+  over, colours) and `GRASS_HEIGHT` at the top of that file. How many blades a clump
+  has, and how broad, is in `_make_grass_levels()`. The wind's motion is the grass
+  block of `shaders/foliage_common.gdshaderinc`: `roll` is the waves (their spacing,
+  speed and size), `quiver` the flutter, `swing` the sway across the wind, and `force`
+  how much each mood's wind counts. The dark ground under the grass is `under` in
+  `shaders/terrain.gdshader`.
 - **How far detail reaches**: `TREE_NEAR` and the `level_ends` of each ground-cover
   layer, in the same file. For the scanned trees: `SCAN_NEAR`, `SCAN_MID` and
   `SAPLING_REACH`.
@@ -431,6 +440,9 @@ switches the voice off.
   each level of detail from the same viewpoints, with close-ups of a pine, a young fir
   and a patch of saplings. Add `--mood=4` for neutral light. `--bake-cards=C:/tmp/cards`
   re-makes the pictures used for distant trees.
+- **Grass**: `--grass=C:/tmp/grass` on the gallery looks out over the field from standing
+  height. Add `--frames=36` and run with `--fixed-fps 12` for three seconds of the wind,
+  frame by frame.
 - **Mood sheet**: screenshots of every mood from the same spots, for tuning the sky.
 
   ```

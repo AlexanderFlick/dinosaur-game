@@ -56,12 +56,17 @@ void fragment() {
 	// Ground cover colour.
 	vec3 grass = mix(grass_dry, grass_lush, smoothstep(0.3, 0.72, n_lo * 0.6 + n_mid * 0.5));
 	grass *= 0.72 + 0.56 * n_hi;
+	// Close by, where blades stand on it, the ground is the dark thatch at their feet,
+	// so that what shows between them reads as more grass in shade and not as soil. Far
+	// off, beyond where blades are drawn, it keeps the colour of the field seen from above.
+	float under = 1.0 - smoothstep(34.0, 54.0, dist);
+	grass = mix(grass, grass * vec3(0.42, 0.52, 0.42), under);
 	vec3 litter = litter_col * (0.6 + 0.8 * n_hi);
 	vec3 soil = soil_col * (0.65 + 0.7 * n_mid);
 	vec3 col = mix(grass, litter, smoothstep(0.25, 0.85, forest + (n_mid - 0.5) * 0.5));
 	// Bare patches where the cover map is thin.
 	float bare = (1.0 - splat.g) * (1.0 - forest) * smoothstep(0.35, 0.65, n_mid + n_hi * 0.3);
-	col = mix(col, soil, bare * 0.8);
+	col = mix(col, soil * mix(1.0, 0.75, under), bare * 0.8);
 
 	// Shoreline: wet sand, then dark mud under the water.
 	float h = wpos.y - water_level + (n_mid - 0.5) * 0.7;
