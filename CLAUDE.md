@@ -38,7 +38,12 @@ project layout and where to tune things. Read it first.
   there (git needs it, or it stops halfway and leaves lock files), then in the device
   shell run `git -c safe.directory=* pull --ff-only origin main` and check that
   `git status` is clean. If his computer cannot be reached, tell him to run
-  `git pull origin main`.
+  `git pull origin main`. Ask for the delete permission again in every session, before
+  the pull: it does not carry over when a session is continued. A pull without it
+  writes the new files, fails on the first changed one and leaves `.git/index.lock`;
+  to recover, get the permission, remove the lock, delete the untracked files that
+  match the incoming commit (compare `git hash-object` with `origin/main:<path>`),
+  and pull again.
 - Test on Godot 4.7.2, the version he runs (the .NET edition: the hunter needs it). Testing on older versions was dropped to
   save time (agreed 20 Dec 2026; it last passed on 4.6.3 at commit `fc9e02f`).
 - The GitHub repo is public. Only commit assets that are CC0 or made here. Never commit
@@ -135,9 +140,12 @@ hunter" says how it plays and where to tune it. Read both before touching it.
   motion: ask Alex whether shots that look like hits count, on legs and tails above all.
 - Not done, and not to be started unasked: the lab's enemy behaviours on the dinosaurs
   (he wants them; that code is not published yet, so ask first, then bring
-  `rules/Enemies` over); a body and shadow for the hunter; his own reload recording
-  (it may not be shared: it would go in `gun/sounds/local/` on his PC, from the lab's
-  `godot/sounds/local/`); friendly fire; the lab's camera lens; more guns.
+  `rules/Enemies` over); a body and shadow for the hunter; friendly fire; the lab's
+  camera lens; more guns.
+- His reload recording (Pixabay's licence: it may not be shared) is on his PC only, in
+  `C:\code\dinosaur-game\gun\sounds\local\`, copied from the lab's
+  `C:\code\FPS-Study\godot\sounds\local\`. The folder is git-ignored; never commit it.
+  In a session the reload plays its made stand-ins and the log says so.
 - Nobody has played it. Judged from four stills and the scripted run: how it feels to
   move and shoot, whether the rifle's numbers suit animals this big (a Tyrannosaurus
   takes over a hundred rounds), and the pack around someone this slow.
