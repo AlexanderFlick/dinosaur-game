@@ -435,7 +435,10 @@ Pounce                        hold Ctrl to coil, aim, press Space
 Bite                             Left mouse  (bite a carcass to feed and heal)
 Claw                            Right mouse  (causes bleeding; kicks in mid-air)
 Call the pack              Q  (Rally Roar if you chose it)
-Send the pack             F while looking at an animal
+Pack, go                      F while looking at an animal
+Pack, flank                 G while looking at an animal: they get round
+                                   the far side and wait for you to start it
+Pack, hold                   X: they stay here (X again, or Q, to follow)
 Change the mood          M  (or pick one under Settings)
 Customize / pause       Tab or Esc
 Fullscreen                    F11
@@ -445,7 +448,7 @@ before they shake you off. Controllers work too.
 
 As the hunter (Settings, Play as): fire Left mouse, aim Right mouse,
 reload R, crouch Ctrl, sight brightness [ and ]. Q calls the pack back,
-and the pack goes for whatever you shoot.
+F, G and X are the same orders, and the pack goes for whatever you shoot.
 
 The hunter's arms: "Rigged FPS Arms" by RafaP, from "Fps arms" by
 DJMaesen (CC BY 4.0)."""

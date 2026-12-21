@@ -2,6 +2,11 @@ class_name PackManager
 extends Node3D
 ## Owns the player's pack: spawning, the shared hunt target, attack turns, the Rally Roar
 ## frenzy and bringing in replacements for raptors that were killed.
+##
+## Orders: go (order_attack: take that animal down), flank (order_flank: get round the far
+## side of it and wait there), hold (order_hold: stay here) and to me (recall).
+## It also keeps what the pack as a whole knows: which raptor leads, whether the player
+## has just been hurt and by what, and where his last shot went.
 
 ## How often (s) the pack looks round for prey and danger.
 const SCAN_EVERY := 0.4
@@ -9,6 +14,13 @@ const SCAN_EVERY := 0.4
 const PREY_RANGE := 100.0
 ## Within this distance (m) of the player a Tyrannosaurus puts the pack on edge.
 const REX_RANGE := 90.0
+## How long (s) the pack stays closed up round the player after he is hurt.
+const GUARD_SECONDS := 7.0
+## A flanking pack that is in position waits this long (s) for the player to start the
+## fight before it goes in by itself.
+const FLANK_WAIT := 25.0
+## The wait (s) between two squabbles anywhere in the pack: shortest and longest.
+const SQUABBLE_EVERY := [14.0, 30.0]
 
 var members: Array[PackMember] = []
 var focus: DinoAgent
@@ -24,12 +36,30 @@ var seen_prey: DinoAgent
 var rex: DinoAgent
 ## The raptor that creeps towards seen_prey and points at it while the player stands.
 var pointer: PackMember
+## The lead animal: the boldest raptor alive. The others give way to it and let it feed first.
+var lead: PackMember
+## True while the pack holds at hold_at instead of following (the Hold order).
+var holding := false
+var hold_at := Vector3.ZERO
+## True from a Flank order until the pack goes in: the raptors take station round the far
+## side of the focus and wait.
+var flanking := false
+## Seconds left of closing up round a player who has just been hurt, and what hurt him.
+var guard := 0.0
+var guard_from: Node3D
+## Seconds until the next squabble may start.
+var squabble_in := 10.0
+## Seconds since the player last fired (the first shot after a quiet spell startles).
+var quiet := 99.0
 
 var _scan_in := 0.0
 
 var _tokens: Array[PackMember] = []
 var _recruit_in := 0.0
 var _calm_time := 0.0
+var _flank_time := 0.0
+var _flank_told := false
+var _greeted: DinoAgent
 
 
 func setup(p_terrain: Terrain, p_veg: Vegetation, player: RaptorPlayer) -> void:
@@ -38,6 +68,7 @@ func setup(p_terrain: Terrain, p_veg: Vegetation, player: RaptorPlayer) -> void:
 	player.leaped.connect(_on_player_leaped)
 	player.struck.connect(_on_player_struck)
 	player.respawned.connect(_on_player_respawned)
+	player.attacked.connect(_on_player_attacked)
 	Game.profile_changed.connect(refresh)
 
 
@@ -61,6 +92,7 @@ func _spawn(i: int, pos: Vector3) -> PackMember:
 	m.rotation.y = m.yaw
 	m.reset_physics_interpolation()
 	members.append(m)
+	_pick_lead()
 	return m
 
 
@@ -123,23 +155,72 @@ func release_token(m: PackMember) -> void:
 	_tokens.erase(m)
 
 
+## Go: the whole pack takes that animal down.
 func order_attack(t: DinoAgent) -> void:
 	if t == null or not t.alive:
 		return
 	focus = t
+	holding = false
+	flanking = false
 	_calm_time = 0.0
 	for m in members:
 		if m.alive:
 			m.set_target(t)
 
 
-func recall() -> void:
+## Flank: the pack gets round the far side of that animal (far from the player, so it is
+## caught between them and out of his line of fire) and waits there, low, until the fight
+## starts: the player strikes it or sends the pack in, it runs, or FLANK_WAIT runs out.
+func order_flank(t: DinoAgent) -> void:
+	if t == null or not t.alive:
+		return
+	focus = t
+	holding = false
+	flanking = true
+	_flank_time = 0.0
+	_flank_told = false
+	_calm_time = 0.0
+	for m in members:
+		if m.alive:
+			m.set_target(t, true)
+
+
+## Hold: the pack stays round this spot instead of following, until another order.
+func order_hold(at: Vector3, facing: Vector3) -> void:
 	focus = null
+	flanking = false
+	holding = true
+	hold_at = at
 	_tokens.clear()
 	for m in members:
 		if m.alive:
 			m.has_token = false
 			m.set_target(null)
+			m.hold(at, facing)
+
+
+## To me: drop whatever it was and follow again.
+func recall() -> void:
+	focus = null
+	holding = false
+	flanking = false
+	_tokens.clear()
+	for m in members:
+		if m.alive:
+			m.has_token = false
+			m.set_target(null)
+
+
+## How many raptors are on station for a flank, and how many were sent.
+func flank_count() -> Vector2i:
+	var ready := 0
+	var sent := 0
+	for m in members:
+		if m.alive and m.target == focus and m.mode == PackMember.Mode.HUNT:
+			sent += 1
+			if m.flank_ready():
+				ready += 1
+	return Vector2i(ready, sent)
 
 
 func rally(seconds: float) -> void:
@@ -160,14 +241,52 @@ func scatter(from: Vector3, seconds: float) -> void:
 		m.scatter(from, seconds * randf_range(0.7, 1.2))
 
 
-## Something attacked the player: the pack turns on it unless already busy.
+## Something attacked the player: unless the pack is already busy, the bolder half turns
+## on it and the rest stay to close up round him.
 func defend_against(attacker: DinoAgent) -> void:
-	if focus == null and attacker != null and attacker.alive:
-		order_attack(attacker)
+	if focus != null or attacker == null or not attacker.alive:
+		return
+	focus = attacker
+	holding = false
+	flanking = false
+	_calm_time = 0.0
+	for m in members:
+		if not m.alive:
+			continue
+		if m.boldness() >= 0.5 or m == lead:
+			m.set_target(attacker)
+		elif m.mode == PackMember.Mode.HOLD:
+			# A hold is over once the pack is fighting.
+			m.set_target(null)
+
+
+## The player was hurt: close up round him for a while, and go for whatever did it.
+func _on_player_attacked(attacker: Node3D, _amount: float) -> void:
+	guard = GUARD_SECONDS
+	guard_from = attacker
+	for m in members:
+		if m.alive:
+			m.on_player_hurt()
+	if attacker is DinoAgent:
+		defend_against(attacker as DinoAgent)
+
+
+## The player fired: heads turn to where the shot went, and the first shot after a quiet
+## spell makes the pack start.
+func on_player_fired(at: Vector3) -> void:
+	var startle := quiet > 6.0
+	quiet = 0.0
+	for m in members:
+		if m.alive:
+			m.on_shot(at, startle)
 
 
 func on_member_hurt(_m: PackMember, attacker: Node3D) -> void:
-	if focus == null and attacker is DinoAgent and (attacker as DinoAgent).alive:
+	if not (attacker is DinoAgent) or not (attacker as DinoAgent).alive:
+		return
+	if focus == null or flanking:
+		# (A flank is over the moment one of them is hurt: by the animal they are waiting
+		# round, or by something else that came up while they waited.)
 		order_attack(attacker as DinoAgent)
 
 
@@ -176,6 +295,7 @@ func on_member_died(m: PackMember) -> void:
 	release_token(m)
 	for i in members.size():
 		members[i].index = i
+	_pick_lead()
 	_recruit_in = 30.0
 	if Game.hud != null:
 		Game.hud.toast("A packmate has fallen")
@@ -221,7 +341,8 @@ func _on_player_struck(t: DinoAgent, _kind: String, _damage: float) -> void:
 	if t == null:
 		return
 	if t.alive:
-		if focus == null or not is_instance_valid(focus) or not focus.alive:
+		if focus == null or not is_instance_valid(focus) or not focus.alive or (flanking and t == focus):
+			# (Striking the animal the pack is waiting round is the signal to go in.)
 			order_attack(t)
 	else:
 		_feast(t)
@@ -239,19 +360,54 @@ func _on_player_respawned() -> void:
 
 func _feast(carcass: DinoAgent) -> void:
 	focus = null
+	holding = false
+	flanking = false
 	_tokens.clear()
+	# One of them comes over to the player first: the one nearest him that is not the lead
+	# (the lead has a carcass to claim).
+	var player := Game.player
+	var greeter: PackMember = null
+	var best := 110.0
+	var first := carcass != _greeted
+	_greeted = carcass
+	if first and player != null and player.alive:
+		for m in members:
+			if m.alive and m != lead:
+				var d := m.global_position.distance_to(player.global_position)
+				if d < best:
+					best = d
+					greeter = m
 	for m in members:
 		if m.alive:
 			m.has_token = false
 			m.feed_on(carcass)
+	if greeter != null:
+		greeter.greet(carcass)
+
+
+## The lead is the boldest raptor alive (the earlier-joined of two equally bold).
+func _pick_lead() -> void:
+	lead = null
+	var best := -1.0
+	for m in members:
+		if m.alive and m.rank() > best:
+			best = m.rank()
+			lead = m
 
 
 func _physics_process(delta: float) -> void:
 	time += delta
 	frenzy = maxf(frenzy - delta, 0.0)
+	guard = maxf(guard - delta, 0.0)
+	squabble_in -= delta
+	quiet += delta
 	var player := Game.player
 	if player == null:
 		return
+	if lead == null or not is_instance_valid(lead) or not lead.alive:
+		_pick_lead()
+	if flanking:
+		_flank_tick(delta)
 	if player.horizontal_speed() < PackMember.IDLE_SPEED and player.alive:
 		still_time += delta
 	else:
@@ -280,6 +436,24 @@ func _physics_process(delta: float) -> void:
 			_spawn(members.size(), p)
 			if Game.hud != null:
 				Game.hud.toast("A new raptor joins the pack")
+
+
+## A flank in progress: say when the pack is in position, and send it in when the animal
+## bolts or the wait runs out. (The player striking the animal, or sending the pack with
+## Go, is order_attack, which ends the flank by itself.)
+func _flank_tick(delta: float) -> void:
+	if focus == null or not is_instance_valid(focus) or not focus.alive:
+		flanking = false
+		return
+	_flank_time += delta
+	var count := flank_count()
+	if not _flank_told and count.y > 0 and count.x * 5 >= count.y * 3:
+		_flank_told = true
+		if Game.hud != null:
+			Game.hud.toast("Pack: in position")
+	var small := int(focus.spec["size_class"]) == 0
+	if _flank_time > FLANK_WAIT or (small and focus.speed > 6.0 and _flank_time > 1.0):
+		order_attack(focus)
 
 
 ## Looks round for prey and for a Tyrannosaurus, for the pack's own awareness (heads

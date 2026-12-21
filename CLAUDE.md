@@ -343,6 +343,30 @@ where the tuning tables are.
   (head low, jaws parted and shivering) with no sound: sound is off. Ask how the
   swing reads at a sprint (about 20 degrees each side in the test) before turning it
   up or down.
+- He then said of five further ideas (sound for the pack only; reacting to what he
+  does; pack politics; individuals with markings and names; orders): "I love those
+  ideas. please implement them". Built in three drops; he has seen none of it yet.
+  - Orders (`PackManager.order_attack`, `order_flank`, `order_hold`, `recall`; keys F,
+    G, X, Q in `RaptorPlayer._pack_orders`). A flank is `PackMember._flank`: stations
+    fan out either side of the point beyond the animal from the player, on a ring.
+    For big game the ring is `FLANK_STANDOFF` (18 m) outside the body: a Triceratops
+    squares up to anything within 26 m and charges anything within 15 m, and at 15 m
+    out the flankers were charged again and again. The flank ends (`order_attack`)
+    when he strikes the animal, when any raptor is hurt, when prey bolts, or after
+    `FLANK_WAIT`. A hold ends when the pack fights.
+  - Reactions: `PackManager.on_player_fired` (from `HunterPlayer.gun_fired`) turns
+    heads to a shot; `RaptorPlayer.attacked` sets `PackManager.guard`, which closes
+    the pack up exactly as a Tyrannosaurus does (`REX_BUNCH`) and sends the bolder
+    half at the attacker; `_feast` sends one raptor (`PackMember.greet`) to the
+    player before it feeds, once per carcass.
+  - Politics: `PackManager.lead` is the boldest (`PackMember.rank`). Squabbles are
+    idle acts (`Act.SQUABBLE`, `Act.YIELD`), one every `SQUABBLE_EVERY` seconds across
+    the pack. Giving way to the lead is a push in `_separation`, only for raptors
+    standing about: applied on the run it threw them 70 degrees off their lines.
+  - The pack test covers all of it (guarding, holding, flanking, a squabble, the
+    greeting). It measures the swing only while the player is really running: when
+    a bank or thicket slows him the raptors overshoot and turn back, and that read
+    as 70 to 90 degrees of swing.
 - Known risk: the scout runs about 10 m ahead and keeps lookout 13 to 20 m out, so prey
   (which take fright at 36 m) may notice the pack earlier than before.
 - Running agents side by side in one working tree works if their files do not overlap,

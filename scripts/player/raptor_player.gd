@@ -10,6 +10,8 @@ extends CharacterBody3D
 signal leaped(kind: String, direction: Vector3, power: float)
 signal struck(target: DinoAgent, kind: String, damage: float)
 signal hurt(amount: float)
+## Something hurt the player (the pack closes up round him and goes for it).
+signal attacked(attacker: Node3D, amount: float)
 signal died
 signal respawned
 
@@ -673,19 +675,46 @@ func _attack_input(delta: float) -> void:
 			Game.audio.play("claw", null, -8.0, randf_range(0.95, 1.15))
 	if Input.is_action_just_pressed("roar") and roar_cd <= 0.0:
 		_roar()
-	if Input.is_action_just_pressed("pack_attack") and Game.pack != null and Game.wildlife != null:
-		var t: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), 90.0, 0.965, false)
-		if t != null:
-			Game.pack.order_attack(t)
-			if Game.hud != null:
-				Game.hud.toast("Pack: take down the %s" % String(t.spec["name"]))
-		else:
-			Game.pack.recall()
-			if Game.hud != null:
-				Game.hud.toast("Pack: to me")
+	if _pack_orders(90.0):
 		if Game.audio != null:
 			Game.audio.play("call", null, -4.0, randf_range(0.95, 1.1))
 		fp.play_bite()
+
+
+## The pack's orders, for the raptor and the hunter alike. Go (F): take down what you are
+## looking at, or with nothing in view, come back. Flank (G): get round the far side of it
+## and wait. Hold (X): stay here; again, or Q, to follow. True when an order was given.
+func _pack_orders(reach: float) -> bool:
+	if Game.pack == null or Game.wildlife == null:
+		return false
+	var said := ""
+	if Input.is_action_just_pressed("pack_attack"):
+		var t: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), reach, 0.965, false)
+		if t != null:
+			Game.pack.order_attack(t)
+			said = "Pack: take down the %s" % String(t.spec["name"])
+		else:
+			Game.pack.recall()
+			said = "Pack: to me"
+	elif Input.is_action_just_pressed("pack_flank"):
+		var t2: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), reach, 0.965, false)
+		if t2 != null:
+			Game.pack.order_flank(t2)
+			said = "Pack: flank the %s" % String(t2.spec["name"])
+		else:
+			said = "Flank what? Look at an animal first"
+	elif Input.is_action_just_pressed("pack_hold"):
+		if Game.pack.holding:
+			Game.pack.recall()
+			said = "Pack: to me"
+		else:
+			Game.pack.order_hold(global_position, heading())
+			said = "Pack: hold here"
+	if said == "":
+		return false
+	if Game.hud != null:
+		Game.hud.toast(said)
+	return true
 
 
 func _roar() -> void:
@@ -788,6 +817,7 @@ func take_damage(amount: float, attacker: Node3D, knock: Vector3 = Vector3.ZERO)
 	if knock.y > 0.0:
 		_was_on_floor = false
 	hurt.emit(amount)
+	attacked.emit(attacker, amount)
 	if Game.audio != null:
 		Game.audio.play("hurt", null, -3.0, randf_range(0.9, 1.1))
 	if health <= 0.0:

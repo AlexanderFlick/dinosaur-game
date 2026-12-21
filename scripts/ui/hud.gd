@@ -7,16 +7,16 @@ const HINTS := [
 	"WASD  move      Shift  sprint      Space  jump",
 	"Hold Ctrl to stalk, then Space to pounce where you look",
 	"Left mouse  bite      Right mouse  claw      Q  call the pack",
-	"F  send the pack at what you are looking at      M  change the mood",
-	"Tab  customize      H  hide this",
+	"Pack orders at what you look at:  F  take it down      G  flank it      X  hold here",
+	"M  change the mood      Tab  customize      H  hide this",
 ]
 
 const HUNTER_HINTS := [
 	"WASD  move      Shift  sprint      Space  jump      Ctrl  crouch",
 	"Left mouse  fire      Right mouse  aim      R  reload",
-	"F  send the pack at what you are looking at      Q  call the pack back",
-	"The pack goes for whatever you shoot      M  change the mood",
-	"Tab  menu      H  hide this",
+	"Pack orders at what you look at:  F  take it down      G  flank it",
+	"X  hold here      Q  call the pack back      The pack goes for whatever you shoot",
+	"M  change the mood      Tab  menu      H  hide this",
 ]
 
 var show_hints := true

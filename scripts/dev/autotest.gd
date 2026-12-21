@@ -48,6 +48,10 @@ var _pack_test := false
 var _stare: PackMember
 var _running := false
 var _swing: Dictionary = {}
+var _near_before := 0.0
+var _held_at := Vector3.ZERO
+var _tri_health := 0.0
+var _flank_best := 0
 
 
 func _ready() -> void:
@@ -236,6 +240,12 @@ func _pack_plan() -> void:
 	PackMember.watch_count = 0
 	PackMember.growl_count = 0
 	PackMember.glance_count = 0
+	PackMember.squabble_count = 0
+	PackMember.greet_count = 0
+	PackMember.snap_count = 0
+	for m: PackMember in Game.pack.members:
+		m.died.connect(func(a: DinoAgent, killer: Node3D) -> void:
+			print("AUTOTEST pack: %s died at %.1f s, killed by %s" % [a.name, _t, (String(killer.name) if killer != null else "nothing")]))
 	_plan = [
 		[3.0, func() -> void:
 			# Stare at the boldest raptor in reach. It should watch back, then growl.
@@ -245,7 +255,9 @@ func _pack_plan() -> void:
 					best = m.boldness()
 					_stare = m
 			if _stare == null:
-				_failures.append("no raptor stayed near the standing player")],
+				_failures.append("no raptor stayed near the standing player")
+			# (A squabble is due every so often; for the test, one is due now.)
+			Game.pack.squabble_in = 0.0],
 		[13.0, func() -> void:
 			print("AUTOTEST pack standing: watched=%d growled=%d" % [PackMember.watch_count, PackMember.growl_count])
 			if PackMember.watch_count < 1:
@@ -271,15 +283,92 @@ func _pack_plan() -> void:
 			if rad_to_deg(mean) < 5.0:
 				_failures.append("the raptors ran almost straight (%.1f degrees of swing)" % rad_to_deg(mean))
 			if PackMember.glance_count < 1:
-				_failures.append("no running raptor glanced at the player")
+				_failures.append("no running raptor glanced at the player")],
+		[24.0, func() -> void:
+			# Standing again. Hurt the player: the pack should close up round him.
+			_near_before = _pack_spread()
+			Game.player.take_damage(5.0, null)],
+		[28.5, func() -> void:
+			var near := _pack_spread()
+			print("AUTOTEST pack guarding: %.1f m from the player on average before he was hurt, %.1f m after" % [_near_before, near])
+			if near > _near_before - 0.5:
+				_failures.append("the pack did not close up round the hurt player (%.1f m, then %.1f m)" % [_near_before, near])
+			# Hold, and walk away from them.
+			var pl: RaptorPlayer = Game.player
+			_held_at = pl.global_position
+			Game.pack.order_hold(pl.global_position, pl.heading())
+			_press("move_forward", true)],
+		[34.0, func() -> void:
+			_press("move_forward", false)
+			var pl: RaptorPlayer = Game.player
+			var stayed := 0
+			var alive := 0
+			for m: PackMember in Game.pack.members:
+				if m.alive:
+					alive += 1
+					if m.mode == PackMember.Mode.HOLD and m.global_position.distance_to(_held_at) < 14.0:
+						stayed += 1
+			var walked := pl.global_position.distance_to(_held_at)
+			print("AUTOTEST pack holding: %d of %d stayed while the player walked %.0f m off" % [stayed, alive, walked])
+			if stayed < alive or walked < 15.0:
+				_failures.append("told to hold, %d of %d raptors stayed (the player walked %.0f m)" % [stayed, alive, walked])
+			# A Triceratops out in front: flank it.
+			var at := pl.global_position + pl.flat_look() * 46.0
+			_tri = Game.wildlife.spawn("triceratops", "charger", at, at, 901)
+			_tri_health = _tri.health
+			Game.pack.order_flank(_tri)],
+		[49.0, func() -> void:
+			var pl: RaptorPlayer = Game.player
+			var count: Vector2i = Game.pack.flank_count()
+			# How many are on the far side of it from the player.
+			var beyond := 0
+			var out := (_tri.global_position - pl.global_position).normalized()
+			for m: PackMember in Game.pack.members:
+				if m.alive and (m.global_position - _tri.global_position).dot(out) > 0.0:
+					beyond += 1
+			print("AUTOTEST pack flanking: %d of %d on station, %d beyond the animal, still waiting=%s, its health %.0f of %.0f" % [
+				count.x, count.y, beyond, str(Game.pack.flanking), _tri.health, _tri_health])
+			if Game.pack.flanking and _flank_best * 5 < count.y * 3:
+				_failures.append("told to flank, at most %d of %d raptors were on station at once" % [_flank_best, count.y])
+			if beyond * 2 < Game.pack.alive_count():
+				_failures.append("told to flank, only %d raptors got round the far side" % beyond)
+			# Go.
+			Game.pack.order_attack(_tri)],
+		[50.0, func() -> void:
+			if Game.pack.flanking or Game.pack.flank_count().x > 0:
+				_failures.append("sent in, the pack went on waiting")
+			if is_instance_valid(_tri) and _tri.alive:
+				_tri.take_damage(1000000.0, Game.player, "bite")],
+		[60.0, func() -> void:
+			print("AUTOTEST pack politics: lead=%s squabbles=%d greetings=%d" % [
+				(String(Game.pack.lead.name) if Game.pack.lead != null else "none"), PackMember.squabble_count, PackMember.greet_count])
+			if Game.pack.lead == null:
+				_failures.append("the pack has no lead animal")
+			if PackMember.squabble_count < 1:
+				_failures.append("no two raptors squabbled")
+			if PackMember.greet_count < 1:
+				_failures.append("no raptor came over to the player after the kill")
 			_finish()],
 	]
+
+
+## How far (m) the living pack is from the player, on average.
+func _pack_spread() -> float:
+	var total := 0.0
+	var n := 0
+	for m: PackMember in Game.pack.members:
+		if m.alive:
+			total += m.global_position.distance_to(Game.player.global_position)
+			n += 1
+	return total / maxf(float(n), 1.0)
 
 
 ## One tick of the pack test: hold the stare, and while running measure each raptor's
 ## line against the player's.
 func _pack_tick() -> void:
 	var player: RaptorPlayer = Game.player
+	if Game.pack.flanking:
+		_flank_best = maxi(_flank_best, Game.pack.flank_count().x)
 	if _stare != null and is_instance_valid(_stare) and _stare.alive:
 		var to := _stare.centre() - player.camera.global_position
 		var yaw := atan2(-to.x, -to.z)
@@ -289,11 +378,14 @@ func _pack_tick() -> void:
 		else:
 			player.look_yaw = yaw
 			player.look_pitch = pitch
-	if _running and player.horizontal_speed() > 6.0 and _t > 15.0:
+	# (Only at a real run: when the player is slowed by a bank or a thicket the raptors
+	# overshoot and turn back, which is not what is being measured.)
+	var fast := 7.0 if _hunter != null else 11.0
+	if _running and player.horizontal_speed() > fast and _t > 15.0:
 		var head := player.heading()
 		for m: PackMember in Game.pack.members:
 			var v := Vector3(m.vel.x, 0.0, m.vel.z)
-			if not m.alive or m.mode != PackMember.Mode.FOLLOW or v.length() < 4.0:
+			if not m.alive or m.mode != PackMember.Mode.FOLLOW or v.length() < fast * 0.7:
 				continue
 			var off := absf(head.signed_angle_to(v.normalized(), Vector3.UP))
 			var key := m.get_instance_id()
@@ -469,6 +561,9 @@ func _finish() -> void:
 			_failures.append("only %d animals were given a nerve" % int(report["animals"]))
 		if int(report["staggers"]) < 1:
 			_failures.append("rounds into the Tyrannosaurus's head never staggered it")
+		print("AUTOTEST pack and the rifle: heads turned to a shot %d times" % PackMember.snap_count)
+		if PackMember.snap_count < 1:
+			_failures.append("no raptor looked where a shot went")
 		if int(report["shots"]) < 30:
 			_failures.append("only %d shots were fired" % int(report["shots"]))
 		if int(report["hits"]) < 10:

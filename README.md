@@ -40,7 +40,9 @@ to where the game is.
 | Bite | Left mouse (bite a carcass to feed and heal) | Right trigger |
 | Claw | Right mouse (causes bleeding; a kick with a bounce in mid-air) | Left trigger |
 | Call the pack / Rally Roar | Q | Y |
-| Send the pack at what you look at | F | X |
+| Pack, go: take down what you look at (looking at nothing: come back) | F | X |
+| Pack, flank: get round the far side of what you look at and wait | G | D-pad left |
+| Pack, hold here (again, or Q, to follow) | X | D-pad down |
 | Change the mood (sky and light) | M | |
 | Customize / pause | Tab or Esc | Back / Start |
 | Fullscreen | F11 | |
@@ -59,7 +61,7 @@ As the hunter (menu, Settings, "Play as"):
 | Aim down the sight | Right mouse | Left trigger |
 | Reload | R | Left shoulder |
 | Sight brightness | [ and ], or the wheel while aiming | |
-| Send the pack at what you look at | F | X |
+| Pack: go, flank, hold | F, G, X as above | X, D-pad left, D-pad down |
 | Call the pack back | Q | Y |
 
 ## What is in this first build
@@ -86,6 +88,21 @@ As the hunter (menu, Settings, "Play as"):
   prey unasked (one creeps forward and points) and bunch up to watch a Tyrannosaurus.
   They run prey down and cut it off, and take turns leaping onto big game while the
   rest circle out of reach.
+- **Orders**: go (F) sends the pack at what you are looking at. Flank (G) sends it round
+  the far side instead, where it crouches and waits, out of your line of fire: round
+  big game at a distance that makes it turn to face them but not charge, round prey far
+  enough out not to spook it (closer if you are crouched). The HUD says "Pack: in
+  position"; the fight starts when you strike the animal or press F, when it bolts or
+  hurts one of them, or after 25 seconds. Hold (X) keeps the pack where you stand, each
+  at its own spot, sitting down after a while, until another order.
+- **The pack and you**: fire the rifle and every head turns to where the shot went (the
+  first shot after a quiet spell makes them start). Get hurt and they close up round
+  you, watching whatever did it, while the bolder half go for it. After a kill one of
+  them runs over to you, looks up and calls before it goes to feed.
+- **Pack politics**: the boldest raptor is the lead. The others step out of its way when
+  it walks through and hang back at a carcass until it has started. Standing about, two
+  raptors squabble now and then: they square up, the higher-ranked one snaps, the other
+  flinches (snapping back once if it is nearly as bold) and backs off with its head low.
 - **Wildlife**: Gallimimus herds (skittish, fast), Triceratops (charges; shrugs off bites
   from the front), and a roaming Tyrannosaurus (telegraphed bite, tail sweep, a roar that
   scatters the pack). Animals respawn away from you after a while.
@@ -124,8 +141,9 @@ it in the menu under Settings, "Play as" (the hunt starts again), or start with
   synthesised sounds. `gun/README.md` says what came from the lab and what was changed.
 - **Its sounds are on** even though the rest of the game's sound is off.
 - **The pack** follows you as it follows a raptor, creeps when you crouch, and goes for
-  whatever you shoot. F still sends it at what you look at; Q calls it back. Your shots
-  pass through your own raptors.
+  whatever you shoot. F, G and X are the same go, flank and hold orders; Q calls it
+  back. A flank suits the rifle: the pack waits beyond the animal while you line up
+  the shot, and your first hit sends it in. Your shots pass through your own raptors.
 - **What a shot hits**: the ground, trunks, rocks and water as they are, and animals by
   their body plan (a chain of capsules down the spine and legs, and the head where it is
   this frame). The head takes double damage, legs and tail three quarters. A Triceratops
@@ -205,7 +223,11 @@ tools/launcher/             the Windows desktop launcher
   is what they do when you stand still, `_hunt()` is the attack. How much they veer at
   a run is `VEER_DEGREES` (the angle each swings off your line), `VEER` (each
   personality's share of it), `VEER_SECONDS` and the `PEEL_*` numbers; how much they
-  mind you is `MIND_PLAYER`, `GLANCE_*`, `STARE_*` and `GROWL_*`.
+  mind you is `MIND_PLAYER`, `GLANCE_*`, `STARE_*` and `GROWL_*`. Orders: `FLANK_*`
+  (how far out they take station, how far apart) and `HOLD_SIT_AFTER`, with
+  `FLANK_WAIT` and `GUARD_SECONDS` in `scripts/pack/pack_manager.gd`. Politics:
+  `SQUABBLE_*`, `YIELD_METRES`, `LEAD_ROOM`, `LEAD_FIRST`, and `SQUABBLE_EVERY` in the
+  manager. The greeting after a kill: `GREET_*`.
 - **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.

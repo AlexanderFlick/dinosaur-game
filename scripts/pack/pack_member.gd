@@ -20,7 +20,7 @@ extends DinoAgent
 ## across at him; standing, they look at him, watch him back when he looks at them, and
 ## the bold ones growl at him (see "minding the player").
 
-enum Mode { FOLLOW, HUNT, LATCH, FEED, SCATTER }
+enum Mode { FOLLOW, HUNT, LATCH, FEED, SCATTER, HOLD, GREET }
 
 # ---------------------------------------------------------------- personalities
 ## SHADOW sticks to the player's flank. FLANKER runs wide on one side. SCOUT ranges ahead
@@ -123,8 +123,44 @@ const GROWL_REST := 9.0
 ## The player walking up this close (m) to an idle raptor makes it look up at him.
 const NEAR_LOOK := 4.0
 
+# ---------------------------------------------------------------- orders
+## Flanking small prey, the raptors circle this far out (m) so as not to spook it (prey
+## take fright at 36 m, or at 15 m while the player is crouched or stalking).
+const FLANK_RING := 42.0
+const FLANK_RING_STALK := 22.0
+## Flanking big game, how far (m) outside its body they take station: near enough that it
+## turns to face them (a Triceratops squares up to anything inside 26 m), too far for it
+## to charge (15 m).
+const FLANK_STANDOFF := 18.0
+## How far apart (radians round the animal) neighbouring flankers stand.
+const FLANK_SPREAD := 0.5
+## Holding, how long (s) a raptor stands before it sits (the lazy ones sooner).
+const HOLD_SIT_AFTER := 9.0
+
+# ---------------------------------------------------------------- pack politics
+## A squabble: how near (m) a packmate must be to be picked on, how long it lasts (s),
+## and how far (m) the loser backs off.
+const SQUABBLE_REACH := 7.0
+const SQUABBLE_SECONDS := 2.2
+const YIELD_METRES := 5.0
+## The others keep this far (m) out of the lead animal's way when it is on the move.
+const LEAD_ROOM := 3.4
+## At a carcass the others hang back this long (s, at most) for the lead to start.
+const LEAD_FIRST := 3.0
+
+# ---------------------------------------------------------------- after a kill
+## The raptor that comes over to the player: how close (m) it comes and how long it stays.
+const GREET_METRES := 2.6
+const GREET_SECONDS := 3.2
+
 ## What an idle raptor is doing (see _idle).
-enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST, WATCH, GROWL }
+enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST, WATCH, GROWL, SQUABBLE, YIELD }
+
+## More counts for the pack test: squabbles started, greetings after a kill, and times a
+## head snapped round to a shot.
+static var squabble_count := 0
+static var greet_count := 0
+static var snap_count := 0
 
 ## How often, since the game started, any raptor has turned to watch the player, growled
 ## at him, and glanced across at him on the run. The pack test prints them.
@@ -205,6 +241,21 @@ var _mind_in := 4.0
 var _mind_left := 0.0
 var _stared := 0.0
 var _growl_cd := 0.0
+# Orders.
+var _flanking := false
+var _flank_ready := false
+var _hold_spot := Vector3.ZERO
+var _hold_time := 0.0
+# Reactions to the player: where a shot went (and for how long to look), a greeting.
+var _snap_to := Vector3.ZERO
+var _snap_left := 0.0
+var _greet_left := 0.0
+var _greet_called := false
+var _greet_then: DinoAgent
+# Politics.
+var _snaps: Array = []
+var _yield_left := 0.0
+var _feed_wait := 0.0
 
 
 func init_member(p_manager: PackManager, p_index: int) -> void:
@@ -251,6 +302,17 @@ func boldness() -> float:
 	return _bold
 
 
+## Its standing in the pack: boldness, with the earlier-joined ahead of an equal. The
+## highest is the lead (PackManager.lead); in a squabble the higher wins.
+func rank() -> float:
+	return _bold - float(index) * 0.001
+
+
+## True when this raptor has reached its station for a flank and is waiting there.
+func flank_ready() -> bool:
+	return _flanking and _flank_ready
+
+
 ## Called by the manager when this raptor is first to spot a Tyrannosaurus.
 func alarm_call() -> void:
 	if not alive:
@@ -268,14 +330,68 @@ func run_speed() -> float:
 	return s
 
 
-func set_target(t: DinoAgent) -> void:
+## A new quarry (or none: back to following). With `flank` the raptor does not go
+## straight in: it takes station round the far side of the animal first (see _flank).
+func set_target(t: DinoAgent, flank: bool = false) -> void:
 	_leave_idle(true)
 	if mode == Mode.LATCH:
 		_end_latch(false)
 	target = t
 	mode = Mode.HUNT if t != null else Mode.FOLLOW
+	_flanking = flank and t != null
+	_flank_ready = false
+	_rest = 0
 	_dart_cd = randf_range(0.0, 1.2)
 	_drop_token()
+
+
+## The Hold order: stay at a spot of its own round `at` (by personality, as when the
+## player stands still) until another order comes.
+func hold(at: Vector3, facing: Vector3) -> void:
+	_leave_idle(true)
+	if mode == Mode.LATCH:
+		_end_latch(false)
+	target = null
+	mode = Mode.HOLD
+	_hold_time = 0.0
+	_rest = 0
+	_hold_spot = _pick_home_at(at, facing)
+	_drop_token()
+
+
+## After a kill: come over to the player, look up at him and call, and only then go and
+## feed on `carcass`.
+func greet(carcass: DinoAgent) -> void:
+	if not alive or mode == Mode.LATCH:
+		return
+	_leave_idle(true)
+	mode = Mode.GREET
+	# Time enough to run over from wherever the kill was.
+	_greet_left = GREET_SECONDS + 3.0 + global_position.distance_to(Game.player.global_position) / 9.0
+	_greet_called = false
+	_greet_then = carcass
+	_rest = 0
+
+
+## The player has just been hurt: on its feet, and no more lazing about.
+func on_player_hurt() -> void:
+	if _idle_on and (_rest != 0 or _act == Act.REST or _act == Act.WANDER or _act == Act.SNIFF):
+		_rest = 0
+		_set_act(Act.SETTLE, 6.0)
+		_home = _pick_home(Game.player)
+		_act_goal = _home
+
+
+## The player fired: look where the shot went. The first shot after a quiet spell makes
+## an unbusy raptor start.
+func on_shot(at: Vector3, startle: bool) -> void:
+	if mode != Mode.FOLLOW and mode != Mode.HOLD:
+		return
+	_snap_to = at
+	_snap_left = randf_range(0.7, 1.6)
+	snap_count += 1
+	if startle and speed < 3.0:
+		body.anim_flinch = 0.7
 
 
 func feed_on(carcass: DinoAgent) -> void:
@@ -284,7 +400,11 @@ func feed_on(carcass: DinoAgent) -> void:
 		_end_latch(false)
 	target = carcass
 	mode = Mode.FEED
+	_flanking = false
+	_rest = 0
 	_feed_time = randf_range(8.0, 14.0)
+	# The lead eats first: the others hang back a moment.
+	_feed_wait = 0.0 if manager.lead == self else randf_range(LEAD_FIRST * 0.5, LEAD_FIRST)
 	_drop_token()
 
 
@@ -299,7 +419,8 @@ func scatter(from: Vector3, seconds: float) -> void:
 
 
 func queue_leap(delay: float, up: float, flat_speed: float, pounce: bool) -> void:
-	if not alive or mode == Mode.LATCH or mode == Mode.FEED or _rest != 0 or body.rest_busy():
+	if not alive or mode == Mode.LATCH or mode == Mode.FEED or mode == Mode.HOLD or mode == Mode.GREET \
+			or _rest != 0 or body.rest_busy() or (_flanking and _flank_ready):
 		return
 	_leap_in = delay
 	_leap_up = up
@@ -381,7 +502,11 @@ func _physics_process(delta: float) -> void:
 					target = null
 				else:
 					var gap := target.gap_to(global_position)
-					if gap > 0.9:
+					var lead := manager.lead
+					if _feed_wait > 0.0 and lead != null and lead != self and lead.alive and lead.mode == Mode.FEED and gap < 3.5:
+						# Not yet: the lead is at it. Stand off and watch.
+						_feed_wait -= delta
+					elif gap > 0.9:
 						var to := target.global_position - global_position
 						to.y = 0.0
 						desired = to.normalized() * minf(top * 0.5, 2.0 + gap * 2.0)
@@ -395,8 +520,16 @@ func _physics_process(delta: float) -> void:
 			flee.y = 0.0
 			desired = flee.normalized() * top
 			if _scatter_time <= 0.0:
-				mode = Mode.HUNT if target != null else Mode.FOLLOW
+				mode = Mode.HUNT if target != null else (Mode.HOLD if manager.holding else Mode.FOLLOW)
+		Mode.HOLD:
+			desired = _hold(delta)
+			if player.stalking and player.global_position.distance_to(global_position) < 20.0:
+				want_crouch = 1.0
+		Mode.GREET:
+			desired = _greet(player, delta)
 
+	if mode == Mode.HUNT and _flanking and _flank_ready:
+		want_crouch = 1.0
 	if _rest == 0 and not body.rest_busy():
 		# (A raptor sitting or lying stays put: no shuffling about for neighbours.)
 		desired += _separation() * 5.0
@@ -442,8 +575,8 @@ func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 	# Closer together at a walk, spread out at a run.
 	ahead *= lerpf(0.55, 1.2, moving)
 	lateral *= lerpf(0.7, 1.0, moving)
-	if manager.rex != null:
-		# A Tyrannosaurus about: close up round the player.
+	if manager.rex != null or manager.guard > 0.0:
+		# A Tyrannosaurus about, or the player has just been hurt: close up round him.
 		lateral *= REX_BUNCH
 		ahead = clampf(ahead * REX_BUNCH, -4.0, 4.0)
 	if absf(_side) < 0.7:
@@ -458,7 +591,7 @@ func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 	# it runs a snaking line beside the player's straight one. The swing is a fixed angle
 	# off the player's line, so it is wider the faster he goes. Raptors further back
 	# start each swing a little later, which sends a ripple down the pack.
-	var calm := (0.35 if player.stalking else 1.0) * (0.5 if manager.rex != null else 1.0) * moving
+	var calm := (0.35 if player.stalking else 1.0) * (0.5 if (manager.rex != null or manager.guard > 0.0) else 1.0) * moving
 	var swing := deg_to_rad(VEER_DEGREES) * float(VEER[role]) * calm
 	var reach := maxf(ps, VEER_FLOOR) * tan(swing) / _veer_rate
 	var ph := t * _veer_rate + _veer_phase + _slot_ahead * VEER_RIPPLE
@@ -591,7 +724,11 @@ func _set_act(a: Act, seconds: float) -> void:
 ## A spot near the player, by personality: shadows at his side, flankers further out,
 ## stragglers behind, restless ones anywhere. Never an even ring.
 func _pick_home(player: RaptorPlayer) -> Vector3:
-	var head := player.heading()
+	return _pick_home_at(player.global_position, player.heading())
+
+
+## The same, round any spot (the Hold order uses it), `head` being which way is forward.
+func _pick_home_at(at: Vector3, head: Vector3) -> Vector3:
 	var right := Vector3(-head.z, 0.0, head.x)
 	var r := 5.0
 	var ang := 1.5
@@ -608,10 +745,10 @@ func _pick_home(player: RaptorPlayer) -> Vector3:
 		_:
 			r = randf_range(4.0, 7.5)
 			ang = randf_range(0.0, PI)
-	if manager.rex != null:
+	if manager.rex != null or manager.guard > 0.0:
 		r *= REX_BUNCH
 	var dir := head * cos(ang) + right * (sin(ang) * signf(_side if absf(_side) > 0.01 else 1.0))
-	return player.global_position + dir * r
+	return at + dir * r
 
 
 ## A scout's lookout: the highest of a few spots out in front.
@@ -647,8 +784,8 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 	if _rest == 0 and body.rest_busy() and _wait_up < GET_UP_WAIT and dp < 25.0:
 		_wait_up += delta
 		return Vector3.ZERO
-	# A Tyrannosaurus about: stand up, close in and watch it.
-	if manager.rex != null and _act != Act.LOOK and _act != Act.SETTLE:
+	# A Tyrannosaurus about, or the player just hurt: stand up, close in and watch.
+	if (manager.rex != null or manager.guard > 0.0) and _act != Act.LOOK and _act != Act.SETTLE:
 		_rest = 0
 		_set_act(Act.SETTLE, 8.0)
 		_home = _pick_home(player)
@@ -678,7 +815,40 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 			_start_growl()
 		elif _stared > STARE_WATCH and _act != Act.WATCH:
 			_start_watch(randf_range(2.0, 4.0))
+	_yield_left = maxf(_yield_left - delta, 0.0)
 	match _act:
+		Act.SQUABBLE:
+			# Square up to it, close in, and snap at it (the snaps are timed in _snaps).
+			if _mate == null or not is_instance_valid(_mate) or not _mate.alive or _act_left <= 0.0:
+				_mate = null
+				_set_act(Act.LOOK, randf_range(1.5, 3.0))
+				return Vector3.ZERO
+			var dm := _mate.global_position - global_position
+			dm.y = 0.0
+			_idle_crouch = 0.35
+			while not _snaps.is_empty() and float(_snaps[0]) >= _act_left:
+				_snaps.pop_front()
+				_bite_anim = 1.0
+				if dm.length() < 3.2:
+					_mate.snapped_at(self)
+			if dm.length() > 2.2:
+				return dm.normalized() * 3.0
+			if absf(angle_difference(yaw, atan2(-dm.x, -dm.z))) > 0.4:
+				return dm.normalized() * 0.7
+			return Vector3.ZERO
+		Act.YIELD:
+			# Lost: back off from it, head low, and then find something else to do.
+			if _act_left <= 0.0 or _mate == null or not is_instance_valid(_mate):
+				_mate = null
+				_set_act(Act.LOOK, randf_range(2.0, 4.0))
+				return Vector3.ZERO
+			_yield_left = 0.4
+			var off := global_position - _mate.global_position
+			off.y = 0.0
+			if off.length() > YIELD_METRES:
+				return Vector3.ZERO
+			# Round the player rather than away from him.
+			return (off.normalized() + to_p.normalized() * clampf((dp - 6.0) / 6.0, 0.0, 1.0)).normalized() * 3.4
 		Act.WATCH, Act.GROWL:
 			if _act_left <= 0.0:
 				if _act == Act.GROWL:
@@ -780,7 +950,14 @@ func _pick_act() -> void:
 	# Minding the player: a long look at him, and from the bold ones a growl.
 	var w_watch := 1.0 + 4.0 * float(MIND_PLAYER[role])
 	var w_growl := 2.5 * _bold if (_growl_cd <= 0.0 and _bold > 0.35) else 0.0
-	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point + w_watch + w_growl)
+	# Pack politics: now and then a squabble with whoever is standing too near.
+	var rival: PackMember = _find_rival() if manager.squabble_in <= 0.0 and manager.guard <= 0.0 else null
+	var w_squabble := (1.5 + 3.0 * _bold) if rival != null else 0.0
+	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point + w_watch + w_growl + w_squabble)
+	if roll < w_squabble:
+		_start_squabble(rival)
+		return
+	roll -= w_squabble
 	if roll < w_growl:
 		_start_growl()
 		return
@@ -832,6 +1009,50 @@ func _pick_act() -> void:
 func _start_sniff() -> void:
 	body.act("sniff")
 	_set_act(Act.SNIFF, randf_range(1.8, 3.0))
+
+
+## A packmate close by that is up and doing nothing much, to pick a quarrel with.
+func _find_rival() -> PackMember:
+	for m in manager.members:
+		if m == self or not m.alive or not m.is_free_to_play():
+			continue
+		if m.global_position.distance_squared_to(global_position) < SQUABBLE_REACH * SQUABBLE_REACH:
+			return m
+	return null
+
+
+## A squabble with `other`. Whoever ranks higher does the snapping; the other gives way.
+func _start_squabble(other: PackMember) -> void:
+	manager.squabble_in = randf_range(float(PackManager.SQUABBLE_EVERY[0]), float(PackManager.SQUABBLE_EVERY[1]))
+	squabble_count += 1
+	var winner := self if rank() >= other.rank() else other
+	var loser := other if winner == self else self
+	winner.squabble_with(loser)
+	loser.yield_to(winner)
+
+
+## This raptor's side of a squabble it will win: square up and snap, twice.
+func squabble_with(loser: PackMember) -> void:
+	_rest = 0
+	_mate = loser
+	_set_act(Act.SQUABBLE, SQUABBLE_SECONDS)
+	# When the snaps come, as seconds left on the squabble.
+	_snaps = [SQUABBLE_SECONDS - 0.6, SQUABBLE_SECONDS - 1.3]
+
+
+## And the side it will lose: stand its ground for a moment, then back off.
+func yield_to(winner: PackMember) -> void:
+	_rest = 0
+	_mate = winner
+	_set_act(Act.YIELD, SQUABBLE_SECONDS + 1.2)
+
+
+## The winner's jaws came together a hand's breadth away: flinch, and if it is nearly as
+## bold as the winner, snap back once before it gives way.
+func snapped_at(by: PackMember) -> void:
+	body.anim_flinch = 1.0
+	if by.rank() - rank() < 0.2 and randf() < 0.6:
+		_bite_anim = 0.9
 
 
 ## Turn to the player and watch him for a while.
@@ -901,6 +1122,12 @@ func _back_home() -> void:
 func _update_awareness() -> void:
 	_aware_in = randf_range(1.0, 2.5)
 	_watch = null
+	var hurt_by := manager.guard_from as DinoAgent
+	if manager.guard > 0.0 and hurt_by != null and is_instance_valid(hurt_by) and hurt_by.alive:
+		# Whatever hurt the player has every eye.
+		_watch = hurt_by
+		_aware_in = 0.5
+		return
 	var rex := manager.rex
 	if rex != null and is_instance_valid(rex) and rex.global_position.distance_to(global_position) < PackManager.REX_RANGE * 1.2:
 		_watch = rex
@@ -914,6 +1141,53 @@ func _update_awareness() -> void:
 		_watch = prey
 
 
+## Holding: trot to its spot and stay there. After a while it sits (the lazy ones sooner).
+func _hold(delta: float) -> Vector3:
+	var d := _hold_spot - global_position
+	d.y = 0.0
+	if d.length() > 1.5 and _rest == 0:
+		_hold_time = 0.0
+		return d.normalized() * clampf(d.length() * 0.8, WANDER_SPEED, 7.0)
+	_hold_time += delta
+	if manager.rex != null or manager.guard > 0.0:
+		# Trouble about: on its feet.
+		_rest = 0
+		_hold_time = 0.0
+	elif _rest == 0 and _hold_time > HOLD_SIT_AFTER * lerpf(1.6, 0.5, _lazy):
+		_rest = 1
+	return Vector3.ZERO
+
+
+## Coming over to the player after a kill: up to a couple of strides in front of him,
+## a look up at him and a call, and then off to the carcass.
+func _greet(player: RaptorPlayer, delta: float) -> Vector3:
+	_greet_left -= delta
+	var to_p := player.global_position - global_position
+	to_p.y = 0.0
+	var gone := _greet_left <= 0.0 or not player.alive or player.horizontal_speed() > 7.0 or to_p.length() > 120.0
+	if gone:
+		if _greet_then != null and is_instance_valid(_greet_then) and _greet_then.is_carcass():
+			feed_on(_greet_then)
+		else:
+			mode = Mode.FOLLOW
+		_greet_then = null
+		return Vector3.ZERO
+	var spot := player.global_position + player.flat_look() * GREET_METRES
+	var d := spot - global_position
+	d.y = 0.0
+	if d.length() > 1.3 and not _greet_called:
+		return d.normalized() * clampf(d.length() * 1.2, WANDER_SPEED, run_speed())
+	if not _greet_called:
+		_greet_called = true
+		_greet_left = minf(_greet_left, GREET_SECONDS)
+		greet_count += 1
+		body.act("call")
+	# Square up to him.
+	if to_p.length() > 0.5 and absf(angle_difference(yaw, atan2(-to_p.x, -to_p.z))) > 0.4:
+		return to_p.normalized() * 0.7
+	return Vector3.ZERO
+
+
 func _teleport_behind(player: RaptorPlayer) -> void:
 	var back := -player.heading()
 	var p := player.global_position + back * randf_range(14.0, 22.0) + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0))
@@ -922,8 +1196,56 @@ func _teleport_behind(player: RaptorPlayer) -> void:
 	reset_physics_interpolation()
 
 
+## Taking station for a flank: round the far side of the animal from the player, along a
+## ring that keeps clear of it, each raptor a little further round than the last. Once
+## there it crouches and waits (PackManager ends the flank; then _hunt takes over).
+func _flank(tgt: DinoAgent, top: float) -> Vector3:
+	var player := Game.player
+	var small := int(tgt.spec["size_class"]) == 0
+	var seg: Array = tgt.spec["seg"]
+	var ring := tgt.radius + (float(seg[1]) - float(seg[0])) * tgt.size * 0.5 + FLANK_STANDOFF
+	if small:
+		ring = FLANK_RING_STALK if player.stalking else FLANK_RING
+	var from_player := tgt.global_position - player.global_position
+	var far := atan2(from_player.z, from_player.x)
+	# Stations fan out either side of the far point: 0, +1, -1, +2, -2 ... spreads.
+	var step := float((index + 1) / 2) * (1.0 if index % 2 == 1 else -1.0)
+	var want := far + step * FLANK_SPREAD
+	var me := global_position - tgt.global_position
+	me.y = 0.0
+	var here := atan2(me.z, me.x)
+	var diff := angle_difference(here, want)
+	var slack := 5.0 if small else 2.5
+	var off_ring := me.length() - ring
+	_flank_ready = absf(diff) < 0.3 and absf(off_ring) < (slack * 1.4 if _flank_ready else slack)
+	if _flank_ready:
+		# Face it and keep still.
+		if absf(angle_difference(yaw, atan2(me.x, me.z))) > 0.4:
+			return -me.normalized() * 0.7
+		return Vector3.ZERO
+	# A point a little further round the ring, so the way there curves round the animal
+	# and not through it; quicker through the arc in front of its horns or jaws.
+	var along := here + clampf(diff, -0.5, 0.5)
+	var point := tgt.global_position + Vector3(cos(along), 0.0, sin(along)) * ring
+	var d := point - global_position
+	d.y = 0.0
+	# Flat out to get there, then round the ring at a lope (a creep if the player is
+	# stalking), a little quicker through the arc in front of its horns or jaws.
+	var pace := 1.0
+	if off_ring < 8.0:
+		pace = 0.5 if player.stalking else 0.7
+		if not small and tgt.frontness(global_position) > 0.4:
+			pace += 0.15
+	return d.normalized() * minf(top * pace, maxf(d.length() * 2.0, 3.0))
+
+
 func _hunt(top: float) -> Vector3:
 	var tgt := target
+	if _flanking:
+		if manager.flanking and manager.focus == tgt:
+			return _flank(tgt, top)
+		_flanking = false
+		_flank_ready = false
 	var to := tgt.global_position - global_position
 	to.y = 0.0
 	var dist := to.length()
@@ -1071,6 +1393,18 @@ func _separation() -> Vector3:
 		var l3 := dp.length()
 		if l3 < 2.2 and l3 > 0.001:
 			push += dp / l3 * (1.0 - l3 / 2.2) * 2.0
+	# Out of the lead's way when it walks through (it does not step round anybody). Only
+	# among raptors standing about: on the run each keeps its own line.
+	var lead := manager.lead
+	if lead != null and lead != self and lead.alive and lead.speed > 0.8 and speed < 4.0 \
+			and (_idle_on or mode == Mode.HOLD or mode == Mode.FEED):
+		var dl := p - lead.global_position
+		dl.y = 0.0
+		var l4 := dl.length()
+		if l4 < LEAD_ROOM and l4 > 0.001:
+			push += dl / l4 * (1.0 - l4 / LEAD_ROOM) * 2.5
+			if _idle_on:
+				_yield_left = maxf(_yield_left, 0.5)
 	return push
 
 
@@ -1105,8 +1439,26 @@ func _animate_extra(delta: float) -> void:
 	body.run_speed = run_speed()
 	if not alive:
 		return
+	if _yield_left > 0.0:
+		# Giving way: head down.
+		body.anim_head_down = maxf(body.anim_head_down, 0.45)
 	if mode == Mode.HUNT and target != null and is_instance_valid(target):
 		look_at_point(target.centre())
+		return
+	_snap_left = maxf(_snap_left - delta, 0.0)
+	if _snap_left > 0.0 and (mode == Mode.FOLLOW or mode == Mode.HOLD):
+		# A shot: every head turns to where it went.
+		look_at_point(_snap_to)
+		return
+	if mode == Mode.GREET and Game.player != null:
+		look_at_point(_player_eyes(Game.player))
+		return
+	if mode == Mode.FOLLOW and _idle_on and (_act == Act.SQUABBLE or _act == Act.YIELD) and _mate != null and is_instance_valid(_mate):
+		look_at_point(_mate.centre())
+		if _act == Act.SQUABBLE:
+			# Between snaps: the same face as a growl.
+			body.anim_bite = maxf(body.anim_bite, 0.3 + 0.1 * sin(manager.time * 23.0 + _seed))
+			body.anim_lunge = maxf(body.anim_lunge, 0.3)
 		return
 	if mode == Mode.FOLLOW and _idle_on and _act == Act.SNIFF:
 		look_ahead()
@@ -1141,6 +1493,10 @@ func _animate_extra(delta: float) -> void:
 	# Standing about with the player right beside it, or being looked at: it looks at him.
 	if mode == Mode.FOLLOW and _idle_on and player != null \
 			and (_stared > 0.25 or global_position.distance_to(player.global_position) < NEAR_LOOK):
+		look_at_point(_player_eyes(player))
+		return
+	# Holding: mostly it watches the player, wherever he has got to.
+	if mode == Mode.HOLD and player != null and fmod(manager.time * 0.13 + _seed, 1.0) < 0.7:
 		look_at_point(_player_eyes(player))
 		return
 	# At rest: glances of its own. Shadows keep an eye on the player; the others mostly

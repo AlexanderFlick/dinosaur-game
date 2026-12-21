@@ -285,16 +285,7 @@ func _move(delta: float) -> void:
 func _attack_input(_delta: float) -> void:
 	if input_locked:
 		return
-	if Input.is_action_just_pressed("pack_attack") and Game.pack != null and Game.wildlife != null:
-		var t: DinoAgent = Game.wildlife.pick_target(camera.global_position, look_dir(), 120.0, 0.965, false)
-		if t != null:
-			Game.pack.order_attack(t)
-			if Game.hud != null:
-				Game.hud.toast("Pack: take down the %s" % String(t.spec["name"]))
-		else:
-			Game.pack.recall()
-			if Game.hud != null:
-				Game.hud.toast("Pack: to me")
+	_pack_orders(120.0)
 	if Input.is_action_just_pressed("roar") and roar_cd <= 0.0 and Game.pack != null:
 		roar_cd = 1.0
 		Game.pack.recall()
@@ -375,8 +366,11 @@ func gun_splash(at: Vector3, delay: float) -> void:
 
 ## A shot left the muzzle along this path. (What the animals make of it is the gun's
 ## side: gun/src/Enemies/Animals.cs.)
-func gun_fired(_from: Vector3, _to: Vector3) -> void:
+func gun_fired(_from: Vector3, to: Vector3) -> void:
 	shots += 1
+	# Every head in the pack turns to where it went.
+	if Game.pack != null:
+		Game.pack.on_player_fired(to)
 
 
 func gun_toast(text: String) -> void:
