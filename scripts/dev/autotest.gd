@@ -241,11 +241,23 @@ func _pack_plan() -> void:
 	PackMember.growl_count = 0
 	PackMember.glance_count = 0
 	PackMember.squabble_count = 0
+	PackMember.yield_count = 0
 	PackMember.greet_count = 0
 	PackMember.snap_count = 0
 	for m: PackMember in Game.pack.members:
 		m.died.connect(func(a: DinoAgent, killer: Node3D) -> void:
 			print("AUTOTEST pack: %s died at %.1f s, killed by %s" % [a.name, _t, (String(killer.name) if killer != null else "nothing")]))
+	# This test is about the pack, in a world that is otherwise left alone: the animals
+	# that pick fights (a Tyrannosaurus walking in broke off the flank one run in ten)
+	# are taken out, and the test brings its own Triceratops.
+	for a: DinoAgent in Game.wildlife.agents.duplicate():
+		if a is WildDino and (a as WildDino).kind != "prey":
+			a.removed.emit(a)
+			a.queue_free()
+	var names: Array[String] = []
+	for m: PackMember in Game.pack.members:
+		names.append("%s (%s%s)" % [m.given_name, m.role_word(), (": " + String(m.identity["words"])) if String(m.identity["words"]) != "" else ""])
+	print("AUTOTEST pack: ", ", ".join(names))
 	_plan = [
 		[3.0, func() -> void:
 			# Stare at the boldest raptor in reach. It should watch back, then growl.
@@ -258,6 +270,18 @@ func _pack_plan() -> void:
 				_failures.append("no raptor stayed near the standing player")
 			# (A squabble is due every so often; for the test, one is due now.)
 			Game.pack.squabble_in = 0.0],
+		[9.0, func() -> void:
+			# Whether two raptors fall out in these ten seconds is a roll of the dice
+			# (about nine runs in ten). If they have not, start one, so that the
+			# squabble itself is always run.
+			if PackMember.squabble_count == 0:
+				var pair: Array[PackMember] = []
+				for m: PackMember in Game.pack.members:
+					if m.alive and m != _stare and pair.size() < 2:
+						pair.append(m)
+				if pair.size() == 2:
+					print("AUTOTEST pack: no squabble yet, starting one between %s and %s" % [pair[0].given_name, pair[1].given_name])
+					pair[0].start_squabble(pair[1])],
 		[13.0, func() -> void:
 			print("AUTOTEST pack standing: watched=%d growled=%d" % [PackMember.watch_count, PackMember.growl_count])
 			if PackMember.watch_count < 1:
@@ -272,11 +296,16 @@ func _pack_plan() -> void:
 			_running = false
 			for a in ["move_forward", "sprint"]:
 				Input.action_release(a)
+			# Each raptor's swing is what it reaches in nine samples out of ten: its single
+			# widest moment is usually a swerve round a tree, which says nothing of veering.
 			var widest := 0.0
 			var total := 0.0
 			for key: int in _swing.keys():
-				widest = maxf(widest, float(_swing[key]))
-				total += float(_swing[key])
+				var seen: Array = _swing[key]
+				seen.sort()
+				var reach := float(seen[int(float(seen.size() - 1) * 0.9)])
+				widest = maxf(widest, reach)
+				total += reach
 			var mean := total / maxf(float(_swing.size()), 1.0)
 			print("AUTOTEST pack running: raptors=%d swing=%.1f deg each side on average (widest %.1f), glances=%d" % [
 				_swing.size(), rad_to_deg(mean), rad_to_deg(widest), PackMember.glance_count])
@@ -344,8 +373,8 @@ func _pack_plan() -> void:
 				(String(Game.pack.lead.name) if Game.pack.lead != null else "none"), PackMember.squabble_count, PackMember.greet_count])
 			if Game.pack.lead == null:
 				_failures.append("the pack has no lead animal")
-			if PackMember.squabble_count < 1:
-				_failures.append("no two raptors squabbled")
+			if PackMember.squabble_count < 1 or PackMember.yield_count < 1:
+				_failures.append("no two raptors squabbled (%d started, %d gave way)" % [PackMember.squabble_count, PackMember.yield_count])
 			if PackMember.greet_count < 1:
 				_failures.append("no raptor came over to the player after the kill")
 			_finish()],
@@ -389,7 +418,9 @@ func _pack_tick() -> void:
 				continue
 			var off := absf(head.signed_angle_to(v.normalized(), Vector3.UP))
 			var key := m.get_instance_id()
-			_swing[key] = maxf(float(_swing.get(key, 0.0)), off)
+			if not _swing.has(key):
+				_swing[key] = []
+			(_swing[key] as Array).append(off)
 
 
 func _start_fire(aim: bool) -> void:

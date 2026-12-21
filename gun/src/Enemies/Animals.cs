@@ -36,6 +36,8 @@ public partial class Animals : Node, IBrainWorld
         public Doing Told;
         public float FirstHitAt = -1;
         public int HitsTaken;
+        /// <summary>What it is filed under: the node's id, kept because a freed node cannot be asked for it.</summary>
+        public ulong Key;
     }
 
     private readonly Dictionary<ulong, Animal> _animals = new();
@@ -61,6 +63,7 @@ public partial class Animals : Node, IBrainWorld
         if (_animals.ContainsKey(key) || !Main.I.D.Enemies.Archetypes.TryGetValue(species, out var config)) return;
         _animals[key] = new Animal
         {
+            Key = key,
             Node = node,
             Species = species,
             Label = $"{(name.Length > 0 ? name : config.Name)} {_nextId}",
@@ -174,7 +177,8 @@ public partial class Animals : Node, IBrainWorld
         {
             if (!IsInstanceValid(a.Node))
             {
-                _animals.Remove(a.Node.GetInstanceId());
+                // Freed without a word (the game normally says so first). Asking the node for its id here threw.
+                _animals.Remove(a.Key);
                 continue;
             }
             // Held still: the brain neither walks nor attacks (the game's AI does), it only reacts.

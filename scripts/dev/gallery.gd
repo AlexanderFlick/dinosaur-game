@@ -417,6 +417,9 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 			own.queue_free()
 			eye.queue_free()
 			continue
+		if (only_view == "marks" or only_view == "mark") and id == "raptor":
+			await _shoot_marks(dir, spot, spec, only_view == "mark")
+			continue
 		if only_view != "" and only_view != "size":
 			continue
 		# (Model in front, generated animal behind it.)
@@ -444,6 +447,66 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 		for body in pair:
 			body.queue_free()
 	get_tree().quit()
+
+
+## --view=marks: the first six pack raptors as PackIdentity makes them, side on, once as
+## models and once generated. --view=mark: one of them close up from each side
+## (--who=<n> picks which; --who=1,4 takes several).
+func _shoot_marks(dir: String, spot: Vector3, spec: Dictionary, close: bool) -> void:
+	var tall := float(spec["height"])
+	var whos: Array = String(_args().get("who", "0")).split(",") if close else ["0"]
+	for who_text: String in whos:
+		await _shoot_marks_of(dir, spot, spec, close, int(who_text))
+	DinoModels.enabled = true
+
+
+func _shoot_marks_of(dir: String, spot: Vector3, spec: Dictionary, close: bool, who: int) -> void:
+	var tall := float(spec["height"])
+	for generated: bool in [false, true]:
+		DinoModels.enabled = not generated
+		var kind := "generated" if generated else "model"
+		var made: Array[DinoBody] = []
+		if close:
+			var body := DinoBody.new()
+			add_child(body)
+			body.build(spec, Game.pack_look(who))
+			body.position = spot
+			body.rotation.y = -PI * 0.5
+			made.append(body)
+		else:
+			for i in 6:
+				var body := DinoBody.new()
+				add_child(body)
+				body.build(spec, Game.pack_look(i))
+				body.position = terrain.snap(spot + Vector3(float(i % 3) * 4.6 - 4.6, 0.0, -3.0 if i >= 3 else 0.0))
+				body.position.y = spot.y + (1.9 if i >= 3 else 0.0)
+				body.rotation.y = -PI * 0.5
+				made.append(body)
+		for body in made:
+			for i in 20:
+				body.animate(1.0 / 30.0)
+		var views: Array = [1.0, -1.0] if close else [1.0]
+		var wide := cam.fov
+		for side: float in views:
+			if close:
+				# A long lens from just above the animal's back, clear of the grass.
+				cam.fov = 38.0
+				cam.position = spot + Vector3(0.2, tall * 1.05, 3.3 * side)
+				cam.look_at(spot + Vector3(0.2, tall * 0.62, 0.0), Vector3.UP)
+			else:
+				cam.position = spot + Vector3(0.0, tall * 1.1, 9.5)
+				cam.look_at(spot + Vector3(0.0, tall * 0.9, 0.0), Vector3.UP)
+			veg.set_focus(cam.position)
+			for i in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var file := "raptor_%s_%s%s.png" % ["mark%d" % who if close else "marks", kind, ("" if not close else ("_left" if side > 0.0 else "_right"))]
+			get_viewport().get_texture().get_image().save_png(dir.path_join(file))
+			print("shot ", file)
+		cam.fov = wide
+		for body in made:
+			body.queue_free()
+		await get_tree().process_frame
 
 
 ## Where saplings stand closest together within 150 m of `origin` (INF if there are none).

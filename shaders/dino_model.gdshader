@@ -12,6 +12,10 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap;
 // Where the eyeball sits on the texture sheet: left, top, right, bottom.
 uniform vec4 eye_rect = vec4(0.0);
+// For markings and scars (dino_marks.gdshaderinc), from the rest pose that DinoModels
+// bakes into CUSTOM0: where the snout tip is along the body, one over the body's length
+// (negative: the models face +Z), one over its height, and how far along the hips are.
+uniform vec4 mark_box = vec4(0.0, 1.0, 1.0, 0.45);
 
 global uniform float eye_glow;
 
@@ -19,6 +23,15 @@ instance uniform vec3 tint : source_color = vec3(1.0);
 instance uniform vec3 eye_color : source_color = vec3(0.95, 0.62, 0.08);
 instance uniform float damage = 0.0;
 instance uniform float flash = 0.0;
+// One animal's own marking (kind, how strong, size, seed), its colour, and its scars
+// (where, and on which side). All zero for an animal with none.
+instance uniform vec4 mark = vec4(0.0);
+instance uniform vec3 mark_color : source_color = vec3(0.05, 0.04, 0.03);
+instance uniform vec2 scars = vec2(0.0);
+
+#include "res://shaders/dino_marks.gdshaderinc"
+
+varying vec4 rest;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -35,6 +48,10 @@ float fbm(vec2 p) {
 	return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.3) * 0.3 + vnoise(p * 4.3 + 1.9) * 0.15;
 }
 
+void vertex() {
+	rest = CUSTOM0;
+}
+
 void fragment() {
 	vec3 tex = texture(albedo_tex, UV).rgb;
 	vec3 orm = texture(orm_tex, UV).rgb;
@@ -43,8 +60,23 @@ void fragment() {
 	// The eye keeps the texture's light and dark (so the pupil stays a slit) and takes
 	// its colour from the customiser.
 	vec3 eye = eye_color * dot(tex, vec3(0.3, 0.6, 0.1)) * 1.5;
-	vec3 col = mix(tex * tint, eye, in_eye);
-	float rough = mix(orm.g, 0.08, in_eye);
+	vec3 skin = tex * tint;
+	float rough = orm.g;
+	if (mark.x > 0.5 || scars.x > 0.5) {
+		float len = abs(mark_box.y);
+		float u = (rest.x == 0.0 && rest.y == 0.0 && rest.z == 0.0) ? -1.0 : dino_along((rest.z - mark_box.x) * mark_box.y, mark_box.w);
+		float v = rest.y * mark_box.z;
+		vec3 q = rest.xyz * len;
+		// The marking keeps the hide's own light and dark, so scales still show through.
+		float m = dino_mark(int(mark.x + 0.5), u, rest.w, abs(rest.x) * len, q, mark.z, mark.w) * mark.y;
+		float shade = dot(tex, vec3(0.3, 0.6, 0.1));
+		skin = mix(skin, mark_color * (0.45 + shade * 1.6), m);
+		float sc = dino_scars(u, v, rest.w, rest.x, scars.x, scars.y);
+		skin = mix(skin, skin * 1.9 + vec3(0.07, 0.035, 0.03), sc * 0.85);
+		rough = mix(rough, 0.36, sc);
+	}
+	vec3 col = mix(skin, eye, in_eye);
+	rough = mix(rough, 0.08, in_eye);
 
 	// Wounds appear as health drops.
 	float w = fbm(UV * 26.0 + vec2(3.0));

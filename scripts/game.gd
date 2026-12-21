@@ -280,8 +280,14 @@ func reset_profile() -> void:
 
 
 ## Look parameters for a pack member: a relative of the player's raptor with small variations.
+## The look of the pack raptor that joined `index`-th (see PackIdentity): the player's
+## own look, with that raptor's scars and, when packmates vary, its own shade, size and
+## marking.
 func pack_look(index: int) -> Dictionary:
 	var look := profile.duplicate(true)
+	var who := PackIdentity.make(index)
+	look["scars"] = int(who["scars"])
+	look["scar_sides"] = int(who["scar_sides"])
 	if not bool(profile["pack_varied"]):
 		return look
 	var rng := RandomNumberGenerator.new()
@@ -293,6 +299,14 @@ func pack_look(index: int) -> Dictionary:
 	look["belly_color"] = belly.darkened(rng.randf_range(0.0, 0.18))
 	look["pattern_scale"] = float(profile["pattern_scale"]) * rng.randf_range(0.8, 1.3)
 	look["size"] = float(profile["size"]) * rng.randf_range(0.86, 1.02)
+	# Its marking: darker than its hide, or paler than its belly.
+	look["mark"] = int(who["mark"])
+	# (A pale marking shows far more than a dark one on a dark hide: ease it off.)
+	look["mark_strength"] = float(who["strength"]) * (0.7 if bool(who["pale"]) else 1.0)
+	look["mark_size"] = float(who["size"])
+	look["mark_seed"] = float(who["seed"])
+	var hide: Color = look["base_color"]
+	look["mark_color"] = hide.lerp(belly, 0.7) if bool(who["pale"]) else Color(hide.r * 0.2, hide.g * 0.17, hide.b * 0.15)
 	return look
 
 

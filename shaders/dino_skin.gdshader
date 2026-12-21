@@ -16,11 +16,21 @@ uniform float scale_size = 85.0;
 uniform float feathered = 0.0;
 uniform float damage = 0.0;
 uniform float flash = 0.0;
+// One animal's own marking and scars (dino_marks.gdshaderinc): where the snout tip is
+// along the body, one over the body's length, one over its height, and how far along
+// the hips are; then the marking (kind, how strong, size, seed), its colour, and the
+// scars (where, which side).
+uniform vec4 mark_box = vec4(0.0, 1.0, 1.0, 0.45);
+uniform vec4 mark = vec4(0.0);
+uniform vec3 mark_color : source_color = vec3(0.05, 0.04, 0.03);
+uniform vec2 scars = vec2(0.0);
 // Set by the atmosphere: how strongly eyes shine back in low light.
 global uniform float eye_glow;
 
 varying vec3 rest_pos;
 varying vec3 v_data;
+
+#include "res://shaders/dino_marks.gdshaderinc"
 
 vec3 hash3(vec3 p) {
 	p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
@@ -117,6 +127,16 @@ void fragment() {
 		}
 		pm *= smoothstep(0.30, 0.72, dorsal);
 		col = mix(col, pattern_color, pm * 0.86);
+		// This animal's own marking, over the species' pattern.
+		float len = abs(mark_box.y);
+		float mu = dino_along((p.z - mark_box.x) * mark_box.y, mark_box.w);
+		float mark_m = 0.0;
+		float scar_m = 0.0;
+		if (mark.x > 0.5 || scars.x > 0.5) {
+			mark_m = dino_mark(int(mark.x + 0.5), mu, dorsal, abs(p.x) * len, p * len, mark.z, mark.w) * mark.y;
+			scar_m = dino_scars(mu, p.y * mark_box.z, dorsal, -p.x, scars.x, scars.y);
+			col = mix(col, mark_color, mark_m);
+		}
 		// Darker ridge along the spine.
 		col *= mix(1.0, 0.74, smoothstep(0.84, 1.0, dorsal));
 
@@ -136,6 +156,11 @@ void fragment() {
 		rough = mix(rough, 0.82, feathered);
 		height = mix(height, streak, feathered);
 		bump = mix(bump, 0.006, feathered);
+
+		// Old scars: pale, smooth, and bare of feathers.
+		col = mix(col, col * 1.9 + vec3(0.07, 0.035, 0.03), scar_m * 0.85);
+		rough = mix(rough, 0.36, scar_m);
+		height = mix(height, 0.0, scar_m);
 
 		// Wounds appear as health drops.
 		float w = fbm(p * 5.5 + vec3(3.0));

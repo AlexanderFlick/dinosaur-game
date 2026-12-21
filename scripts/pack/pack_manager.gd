@@ -60,6 +60,8 @@ var _calm_time := 0.0
 var _flank_time := 0.0
 var _flank_told := false
 var _greeted: DinoAgent
+## The numbers (see PackIdentity) of raptors that have died: never given out again.
+var _fallen: Dictionary = {}
 
 
 func setup(p_terrain: Terrain, p_veg: Vegetation, player: RaptorPlayer) -> void:
@@ -85,7 +87,14 @@ func _spawn(i: int, pos: Vector3) -> PackMember:
 	var m := PackMember.new()
 	m.name = "Pack%d" % i
 	add_child(m)
-	m.setup(Species.RAPTOR, Game.pack_look(i), terrain, veg)
+	# Who it is: the lowest number no living or fallen raptor has had.
+	var who := 0
+	while _fallen.has(who) or _has_ident(who):
+		who += 1
+	m.ident = who
+	m.identity = PackIdentity.make(who)
+	m.given_name = String(m.identity["name"])
+	m.setup(Species.RAPTOR, Game.pack_look(who), terrain, veg)
 	m.init_member(self, i)
 	m.global_position = terrain.snap(pos)
 	m.yaw = randf() * TAU
@@ -94,6 +103,13 @@ func _spawn(i: int, pos: Vector3) -> PackMember:
 	members.append(m)
 	_pick_lead()
 	return m
+
+
+func _has_ident(who: int) -> bool:
+	for m in members:
+		if m.ident == who:
+			return true
+	return false
 
 
 ## Re-apply the customization to the whole pack (called when the profile changes).
@@ -106,8 +122,8 @@ func refresh() -> void:
 		m.queue_free()
 	for i in members.size():
 		members[i].index = i
-		var look := Game.pack_look(i)
 		var m2 := members[i]
+		var look := Game.pack_look(m2.ident)
 		m2.size = float(look.get("size", 1.0))
 		m2.radius = float(Species.RAPTOR["radius"]) * m2.size
 		# Feathers change the mesh; everything else is just shader parameters.
@@ -297,8 +313,9 @@ func on_member_died(m: PackMember) -> void:
 		members[i].index = i
 	_pick_lead()
 	_recruit_in = 30.0
+	_fallen[m.ident] = true
 	if Game.hud != null:
-		Game.hud.toast("A packmate has fallen")
+		Game.hud.toast("%s has fallen" % m.given_name)
 
 
 func _on_player_leaped(kind: String, direction: Vector3, power: float) -> void:
@@ -433,9 +450,9 @@ func _physics_process(delta: float) -> void:
 			_recruit_in = 20.0
 			var back := -player.heading()
 			var p := player.global_position + back * 40.0 + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-10.0, 10.0))
-			_spawn(members.size(), p)
+			var joined := _spawn(members.size(), p)
 			if Game.hud != null:
-				Game.hud.toast("A new raptor joins the pack")
+				Game.hud.toast("%s joins the pack" % joined.given_name)
 
 
 ## A flank in progress: say when the pack is in position, and send it in when the animal

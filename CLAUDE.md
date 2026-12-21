@@ -297,9 +297,17 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
   view), which takes half a minute, not with playthroughs. The generated arms stay for
   clawing and the pounce reach and are hidden otherwise. He has not yet said how the
   snout looks or whether it gets in the way.
+- "the first thing I see is that every animals steps are in sync. It distracts from the
+  game." (21 Dec 2026.) Every model started its walk, trot or run clip from the first
+  frame, so a pack that set off together stayed in step. Each body now starts from a
+  point of its own in the stride (`phase`, random whenever it sets off from standing),
+  starts its idle clip at a random point too, and runs its clips a few per cent fast
+  or slow (`_cadence`). The generated bodies always had a random `phase`. He has not
+  yet said whether it is fixed: ask.
 - Not done yet: the other three theropods (could be new enemies); first-person claws
-  from the model (still generated, coloured to match); pattern and plumage on a model
-  (ignored); the exported but unused clips
+  from the model (still generated, coloured to match); the customiser's pattern and
+  plumage on a model (ignored; pack raptors do get their own marking, see "The pack");
+  the exported but unused clips
   (`swim`, `sit`, `lie`, `run_left`, `run_right`, with roaring-on-the-move still in the
   pack). The triceratops and gallimimus have no model: the pack is theropods only.
 - Nobody has watched the models move. Everything was judged from stills: gait speeds,
@@ -367,6 +375,28 @@ where the tuning tables are.
     greeting). It measures the swing only while the player is really running: when
     a bank or thicket slows him the raptors overshoot and turn back, and that read
     as 70 to 90 degrees of swing.
+  - Individuals: `scripts/pack/pack_identity.gd` makes a raptor's name, marking and
+    scars from the number it joined under (`PackMember.ident`; `PackManager._spawn`
+    hands out the lowest number no living or fallen raptor has had, so the first pack
+    is the same animals every session and a dead one's name is not reused).
+    `Game.pack_look(ident)` puts them in the look; `shaders/dino_marks.gdshaderinc`
+    draws them in both dinosaur shaders; the HUD's nameplate is `_draw_nameplate`.
+    A shader only gets vertices the skeleton has already moved, so for the bought
+    models `DinoModels._bake_rest` writes each vertex's rest position and how far
+    its surface faces up into the meshes' CUSTOM0 when a species is first loaded
+    (in memory only; the files are not touched). Everything is measured along the
+    body with the hips at the half-way mark (`dino_along`): by plain distance the
+    "flank" landed on the thigh of the generated raptor, whose hips sit further
+    forward than the model's. Judged from stills, side on: `--dinos=<dir>
+    --view=mark --who=0,1,5 --mood=0` (a minute and a half for three raptors). The
+    scars are thin and nobody has seen whether they read at playing distance; pale
+    bands were the loudest marking and were eased off. Names avoid the film's
+    raptors on purpose.
+  - A chance event must not fail a test. Whether two raptors squabble in ten
+    seconds is about nine in ten, so the pack test starts one itself if none has
+    happened; a wild Tyrannosaurus broke off the flank about one run in ten, so the
+    test removes the animals that pick fights (with `removed.emit`, or the gun's
+    animal list is left holding freed nodes).
 - Known risk: the scout runs about 10 m ahead and keeps lookout 13 to 20 m out, so prey
   (which take fright at 36 m) may notice the pack earlier than before.
 - Running agents side by side in one working tree works if their files do not overlap,

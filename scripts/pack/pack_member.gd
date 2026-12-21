@@ -159,6 +159,7 @@ enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST, WATCH, 
 ## More counts for the pack test: squabbles started, greetings after a kill, and times a
 ## head snapped round to a shot.
 static var squabble_count := 0
+static var yield_count := 0
 static var greet_count := 0
 static var snap_count := 0
 
@@ -241,6 +242,11 @@ var _mind_in := 4.0
 var _mind_left := 0.0
 var _stared := 0.0
 var _growl_cd := 0.0
+## Who this raptor is (see PackIdentity): the number it joined under, its name, and
+## the rest (marking, scars, a line of words for the nameplate).
+var ident := 0
+var given_name := ""
+var identity: Dictionary = {}
 # Orders.
 var _flanking := false
 var _flank_ready := false
@@ -300,6 +306,13 @@ func init_member(p_manager: PackManager, p_index: int) -> void:
 ## How bold this raptor is (0 to 1): the boldest points at prey.
 func boldness() -> float:
 	return _bold
+
+
+## What it is to the pack, in a word: for the nameplate.
+func role_word() -> String:
+	if manager != null and manager.lead == self:
+		return "the lead"
+	return ["shadow", "flanker", "scout", "straggler", "restless"][clampi(role, 0, 4)]
 
 
 ## Its standing in the pack: boldness, with the earlier-joined ahead of an equal. The
@@ -955,7 +968,7 @@ func _pick_act() -> void:
 	var w_squabble := (1.5 + 3.0 * _bold) if rival != null else 0.0
 	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point + w_watch + w_growl + w_squabble)
 	if roll < w_squabble:
-		_start_squabble(rival)
+		start_squabble(rival)
 		return
 	roll -= w_squabble
 	if roll < w_growl:
@@ -1022,7 +1035,7 @@ func _find_rival() -> PackMember:
 
 
 ## A squabble with `other`. Whoever ranks higher does the snapping; the other gives way.
-func _start_squabble(other: PackMember) -> void:
+func start_squabble(other: PackMember) -> void:
 	manager.squabble_in = randf_range(float(PackManager.SQUABBLE_EVERY[0]), float(PackManager.SQUABBLE_EVERY[1]))
 	squabble_count += 1
 	var winner := self if rank() >= other.rank() else other
@@ -1042,6 +1055,7 @@ func squabble_with(loser: PackMember) -> void:
 
 ## And the side it will lose: stand its ground for a moment, then back off.
 func yield_to(winner: PackMember) -> void:
+	yield_count += 1
 	_rest = 0
 	_mate = winner
 	_set_act(Act.YIELD, SQUABBLE_SECONDS + 1.2)

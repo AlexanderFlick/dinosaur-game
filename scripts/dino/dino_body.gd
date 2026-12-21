@@ -82,6 +82,9 @@ var _last_y := 0.0
 var _vy := 0.0
 var _idle_clip := "idle"
 var _idle_left := 0.0
+# How fast this animal's clips run next to another's (a few per cent either way), so
+# that two animals at the same speed do not stay in step.
+var _cadence := 1.0
 var _jaw_open: Array = []
 var _fp_align := Basis.IDENTITY
 var _fp_anchor := Vector3.ZERO
@@ -101,6 +104,7 @@ func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) ->
 	run_speed = float(spec["run"])
 	_time = randf() * 10.0
 	phase = randf()
+	_cadence = randf_range(0.95, 1.05)
 	for c in get_children():
 		c.queue_free()
 	bone.clear()
@@ -123,6 +127,12 @@ func build(p_spec: Dictionary, p_look: Dictionary, shadow_only: bool = false) ->
 
 	var feather_level := int(p_look.get("feathers", 0)) if bool(spec["feathers"]) else 0
 	var mesh := _build_mesh(feather_level)
+	# For markings and scars: where the snout tip is (the generated animals face -Z),
+	# and one over the body's length and height.
+	var bb := mesh.get_aabb()
+	var hip_z := -float((spec["leg"]["hip"] as Array)[0])
+	skin_mat.set_shader_parameter("mark_box", Vector4(bb.position.z, 1.0 / maxf(bb.size.z, 0.01), 1.0 / maxf(bb.end.y, 0.01),
+		clampf((hip_z - bb.position.z) / maxf(bb.size.z, 0.01), 0.2, 0.8)))
 	mesh_instance = MeshInstance3D.new()
 	mesh_instance.name = "Mesh"
 	mesh_instance.mesh = mesh
@@ -149,6 +159,9 @@ func apply_look(p_look: Dictionary) -> void:
 	skin_mat.set_shader_parameter("pattern_type", int(look.get("pattern", spec["pattern"])))
 	skin_mat.set_shader_parameter("pattern_scale", float(look.get("pattern_scale", spec["pattern_scale"])))
 	skin_mat.set_shader_parameter("scale_size", float(spec["scale_size"]))
+	skin_mat.set_shader_parameter("mark", _mark_of(look))
+	skin_mat.set_shader_parameter("mark_color", look.get("mark_color", Color(0.05, 0.04, 0.03)))
+	skin_mat.set_shader_parameter("scars", Vector2(float(look.get("scars", 0)), float(look.get("scar_sides", 0))))
 	var level := int(look.get("feathers", 0)) if bool(spec["feathers"]) else 0
 	skin_mat.set_shader_parameter("feathered", [0.0, 0.0, 0.3, 1.0][clampi(level, 0, 3)])
 	var fc: Color = look.get("feather_color", Color(0.16, 0.12, 0.09))
@@ -156,6 +169,12 @@ func apply_look(p_look: Dictionary) -> void:
 	feather_mat.set_shader_parameter("tip_color", fc.lightened(0.25))
 	var s := float(look.get("size", 1.0))
 	scale = Vector3(s, s, s)
+
+
+## A look's marking as the shaders take it: kind, how strong, size, seed.
+static func _mark_of(p_look: Dictionary) -> Vector4:
+	return Vector4(float(p_look.get("mark", 0)), float(p_look.get("mark_strength", 0.8)),
+		float(p_look.get("mark_size", 1.0)), float(p_look.get("mark_seed", 0.0)))
 
 
 func set_damage(frac: float) -> void:
@@ -882,6 +901,11 @@ func _apply_model_look() -> void:
 		clampf(want.b / maxf(usual.b, 0.02), 0.3, 2.4))
 	_set_model_value("tint", tint)
 	_set_model_value("eye_color", look.get("eye_color", spec["eye_color"]))
+	# (On a model the marking keeps the light and dark of the skin under it: the shader
+	# sees to that.)
+	_set_model_value("mark", _mark_of(look))
+	_set_model_value("mark_color", look.get("mark_color", Color(0.05, 0.04, 0.03)))
+	_set_model_value("scars", Vector2(float(look.get("scars", 0)), float(look.get("scar_sides", 0))))
 	var s := float(look.get("size", 1.0))
 	scale = Vector3(s, s, s)
 
@@ -989,15 +1013,22 @@ func _animate_model(delta: float) -> void:
 			want = "idle"
 		if want != _clip:
 			var travelling := ["walk", "trot", "run"]
-			var keep_step := travelling.has(want) and travelling.has(_clip)
 			_player.play(want, 0.22)
-			if keep_step:
-				# Change gait in step: carry on from the same point in the stride.
+			if travelling.has(want):
+				# Each animal has its own place in the stride. Changing gait, it carries
+				# on from the same point; setting off, it starts from a point of its own.
+				# (Starting every clip from its first frame put a whole pack that set off
+				# together in step, foot for foot.)
+				if not travelling.has(_clip):
+					phase = randf()
 				_player.seek(phase * float(clips[want]["length"]), false)
+			elif want == "idle" or want == "swim" or want == "swim_idle":
+				# The same for standing: not every chest rising and falling together.
+				_player.seek(randf() * float(clips[want]["length"]), false)
 			_clip = want
 		if _clip == "walk" or _clip == "trot" or _clip == "run":
 			phase = fposmod(_player.current_animation_position / float(clips[_clip]["length"]), 1.0)
-	_player.speed_scale = rate
+	_player.speed_scale = rate * (_cadence if _shot == "" else 1.0)
 	_player.advance(delta)
 	_pose_model(delta, true)
 

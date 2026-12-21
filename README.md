@@ -99,6 +99,15 @@ As the hunter (menu, Settings, "Play as"):
   first shot after a quiet spell makes them start). Get hurt and they close up round
   you, watching whatever did it, while the bolder half go for it. After a kill one of
   them runs over to you, looks up and calls before it goes to feed.
+- **Individuals**: every pack raptor is somebody. Look at one and its name shows over its
+  back, with what it is to the pack (the lead, shadow, flanker, scout, straggler,
+  restless), what marks it out, and its health if it is hurt. Each has its own marking
+  (banded, hooded, ring-tailed, stripe-backed, dappled, pale-shouldered or plain) and
+  up to three old scars (snout, neck, three claw marks on a flank, hip, tail), drawn on
+  the bought model and the generated body alike. The first raptor is the same animal
+  every time you play. One that dies is gone: its replacement is somebody new, and the
+  messages name them ("Rook has fallen", "Thistle joins the pack"). With "packmates
+  vary" switched off they keep their names and scars but share one hide.
 - **Pack politics**: the boldest raptor is the lead. The others step out of its way when
   it walks through and hang back at a carcass until it has started. Standing about, two
   raptors squabble now and then: they square up, the higher-ranked one snaps, the other
@@ -228,6 +237,11 @@ tools/launcher/             the Windows desktop launcher
   `FLANK_WAIT` and `GUARD_SECONDS` in `scripts/pack/pack_manager.gd`. Politics:
   `SQUABBLE_*`, `YIELD_METRES`, `LEAD_ROOM`, `LEAD_FIRST`, and `SQUABBLE_EVERY` in the
   manager. The greeting after a kill: `GREET_*`.
+- **Who the raptors are**: `scripts/pack/pack_identity.gd` has the names (`NAMES`), which
+  marking each gets in turn (`MARK_ORDER`) and how many scars (`SCAR_COUNTS`).
+  `shaders/dino_marks.gdshaderinc` draws them: `dino_mark()` is the shape of each
+  marking, `dino_scars()` where the scars sit and `mk_slash()` how wide a slash is.
+  `Game.pack_look()` sets a marking's colour and strength.
 - **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
@@ -384,8 +398,14 @@ The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
   then puts rounds into the Tyrannosaurus's head until it staggers. That run checks
   itself: an `AUTOTEST FAILED` line names anything that did not happen.
 - **Pack test**: `godot --headless --path . --fixed-fps 60 -- --autotest --pack` stands
-  still and stares at the boldest raptor (it must watch back, then growl), then sprints
-  and measures how far the raptors swing off your line. Add `--hunter` to do it on foot.
+  still and stares at the boldest raptor (it must watch back, then growl, and two
+  raptors must squabble), sprints and measures how far the raptors swing off your line,
+  takes a blow (the pack must close up), tells the pack to hold and walks off, has it
+  flank a Triceratops, and kills that (one raptor must come over). It prints who is in
+  the pack. Add `--hunter` to do it on foot.
+- **The pack's looks**: `--dinos=C:/tmp/pics --view=marks` on the gallery lines up the
+  first six pack raptors, as models and as generated animals; `--view=mark --who=1,4`
+  takes the named ones close up from each side.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at

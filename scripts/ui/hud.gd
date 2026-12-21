@@ -19,7 +19,15 @@ const HUNTER_HINTS := [
 	"M  change the mood      Tab  menu      H  hide this",
 ]
 
+## A pack raptor's name shows when the crosshair is within this many degrees of it (more
+## when it is close enough to fill the view), out to this far (m).
+const NAME_DEGREES := 5.0
+const NAME_REACH := 34.0
+
 var show_hints := true
+## The pack raptor being looked at, and how much of its nameplate shows (0 to 1).
+var _named: PackMember
+var _name_fade := 0.0
 var _toasts: Array = []
 var _vignette: ColorRect
 var _vig_mat: ShaderMaterial
@@ -80,6 +88,16 @@ func _process(delta: float) -> void:
 	_hint_time = maxf(_hint_time - delta, 0.0)
 	_target_time = maxf(_target_time - delta, 0.0)
 	_dead_fade = move_toward(_dead_fade, 0.0 if player.alive else 1.0, delta * (0.6 if not player.alive else 1.5))
+	var seen := _looked_at(player)
+	if seen != null:
+		if seen != _named:
+			_name_fade = minf(_name_fade, 0.3)
+		_named = seen
+		_name_fade = minf(_name_fade + delta * 5.0, 1.0)
+	else:
+		_name_fade = maxf(_name_fade - delta * 1.6, 0.0)
+		if _name_fade <= 0.0:
+			_named = null
 	for t in _toasts:
 		t["time"] = float(t["time"]) - delta
 	_toasts = _toasts.filter(func(t: Dictionary) -> bool: return float(t["time"]) > 0.0)
@@ -87,6 +105,53 @@ func _process(delta: float) -> void:
 	_vig_mat.set_shader_parameter("hurt", maxf(_hurt, low * (0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.006))))
 	_vig_mat.set_shader_parameter("focus", player.coil * 0.8)
 	queue_redraw()
+
+
+## The living pack raptor nearest the middle of the view, if one is close enough to it.
+func _looked_at(player: RaptorPlayer) -> PackMember:
+	if Game.pack == null or player.camera == null or not player.alive:
+		return null
+	var from := player.camera.global_position
+	var fwd := -player.camera.global_transform.basis.z
+	var best: PackMember = null
+	var best_off := deg_to_rad(NAME_DEGREES)
+	for m in Game.pack.members:
+		if not m.alive:
+			continue
+		var to := m.centre() - from
+		var d := to.length()
+		if d > NAME_REACH or d < 0.2:
+			continue
+		# How far off the crosshair it is, less what its own body takes up at that range.
+		var off := acos(clampf(fwd.dot(to / d), -1.0, 1.0)) - atan2(0.9 * m.size, d)
+		if off < best_off:
+			best_off = off
+			best = m
+	return best
+
+
+## A raptor's name over its back, with what it is to the pack and what marks it out, and
+## its health if it is hurt.
+func _draw_nameplate(player: RaptorPlayer) -> void:
+	if _named == null or not is_instance_valid(_named) or _name_fade <= 0.01 or player.camera == null:
+		return
+	var top := _named.global_position + Vector3.UP * (float(_named.spec["height"]) * _named.size + 0.35)
+	if player.camera.is_position_behind(top):
+		return
+	var at := player.camera.unproject_position(top)
+	var a := _name_fade
+	_text(Vector2(at.x - 200.0, at.y), _named.given_name, 22, Color(1.0, 0.96, 0.86, a), HORIZONTAL_ALIGNMENT_CENTER, 400.0)
+	var words := _named.role_word()
+	var marks := String(_named.identity.get("words" if bool(Game.profile["pack_varied"]) else "scar_words", ""))
+	if marks != "":
+		words += "   " + marks
+	_text(Vector2(at.x - 200.0, at.y + 19.0), words, 14, Color(1.0, 0.96, 0.86, a * 0.72), HORIZONTAL_ALIGNMENT_CENTER, 400.0)
+	if _named.health < _named.max_health - 0.5:
+		var f := _named.health / maxf(_named.max_health, 1.0)
+		var bar := Rect2(at.x - 36.0, at.y + 27.0, 72.0, 4.0)
+		draw_rect(bar.grow(1.0), Color(0, 0, 0, 0.45 * a))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(f, 0.0, 1.0), bar.size.y)),
+			Color(0.86, 0.80, 0.62, 0.95 * a).lerp(Color(0.8, 0.25, 0.15, 0.95 * a), 1.0 - f))
 
 
 func _text(pos: Vector2, text: String, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
@@ -164,6 +229,7 @@ func _draw() -> void:
 		_bar(Rect2(tx, 84.0, bw, 8.0), target.health / maxf(target.max_health, 1.0), Color(0.86, 0.80, 0.62, 0.95))
 
 	_draw_scent(player, w)
+	_draw_nameplate(player)
 
 	# Messages.
 	var ty := 132.0
