@@ -139,6 +139,12 @@ func aim_at(yaw: float, pitch: float) -> void:
 	gun.SetAim(yaw, pitch)
 
 
+## True while the rifle is being aimed down its sight. (The pack does not care to have
+## it pointed at them.)
+func aiming() -> bool:
+	return gun != null and alive and bool(gun.WantsAim())
+
+
 func chest() -> Vector3:
 	return global_position + Vector3.UP * (0.6 if _crouching else 1.2)
 

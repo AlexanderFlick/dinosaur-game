@@ -13,6 +13,12 @@ extends DinoAgent
 ## sides), and what it does with itself when the player stands still: settling down,
 ## sniffing about, wandering, play-chasing a packmate, keeping a lookout, or creeping
 ## towards prey it has spotted. The whole pack watches a Tyrannosaurus and bunches up.
+##
+## Nobody runs a straight line: every raptor swings its line a few degrees to one side and
+## then the other in its own rhythm, and now and then one peels away as if leaving and
+## curves back (see "veering"). And the pack minds the player: running, each glances
+## across at him; standing, they look at him, watch him back when he looks at them, and
+## the bold ones growl at him (see "minding the player").
 
 enum Mode { FOLLOW, HUNT, LATCH, FEED, SCATTER }
 
@@ -77,8 +83,54 @@ const POINT_CREEP := 8.0
 ## How much the pack closes up (spacing multiplier) while a Tyrannosaurus is near.
 const REX_BUNCH := 0.6
 
+# ---------------------------------------------------------------- veering at a run
+## How far (degrees) a running raptor swings its line to either side of the player's.
+const VEER_DEGREES := 16.0
+## How much of that each personality does (in Role order).
+const VEER := [0.6, 1.0, 1.1, 0.9, 1.5]
+## Seconds for one swing out and back: each raptor gets its own, between these two.
+const VEER_SECONDS := [2.4, 3.8]
+## The swing is sized for at least this player speed (m/s), so the pack still weaves
+## around someone walking.
+const VEER_FLOOR := 7.0
+## How much later a raptor further back starts each swing (radians of the swing per metre
+## behind): the ripple that runs down the pack.
+const VEER_RIPPLE := 0.25
+## Now and then a raptor peels away as if it were leaving, then curves back: how far out
+## (m), how long the whole arc takes (s), and the shortest and longest wait between two.
+const PEEL_METRES := 4.5
+const PEEL_SECONDS := 2.6
+const PEEL_EVERY := [5.0, 13.0]
+
+# ---------------------------------------------------------------- minding the player
+## A running raptor glances across at the player: the wait between glances (s) and how
+## long one lasts.
+const GLANCE_EVERY := [2.5, 7.0]
+const GLANCE_SECONDS := [0.6, 1.2]
+## Standing about, the share of a raptor's glances that go to the player (in Role order).
+const MIND_PLAYER := [0.7, 0.45, 0.35, 0.4, 0.5]
+## The player is looking at a raptor when it is within this angle (degrees) of his line
+## of sight and this near (m).
+const STARE_DEGREES := 9.0
+const STARE_REACH := 26.0
+## Seconds of being looked at before a raptor turns and watches the player back, and
+## before a bold one growls at him. A rifle aimed at it counts double.
+const STARE_WATCH := 0.5
+const STARE_GROWL := 2.2
+## How long a growl lasts (s), and the shortest rest (s) before the same raptor growls again.
+const GROWL_SECONDS := [1.6, 2.8]
+const GROWL_REST := 9.0
+## The player walking up this close (m) to an idle raptor makes it look up at him.
+const NEAR_LOOK := 4.0
+
 ## What an idle raptor is doing (see _idle).
-enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST }
+enum Act { SETTLE, LOOK, WANDER, SNIFF, REST, CHASE, EVADE, POINT, POST, WATCH, GROWL }
+
+## How often, since the game started, any raptor has turned to watch the player, growled
+## at him, and glanced across at him on the run. The pack test prints them.
+static var watch_count := 0
+static var growl_count := 0
+static var glance_count := 0
 
 var manager: PackManager
 var index := 0
@@ -142,6 +194,17 @@ var _idle_crouch := 0.0
 # Awareness: what the head is turned to (prey or a Tyrannosaurus), if anything.
 var _watch: DinoAgent
 var _aware_in := 0.0
+# Veering at a run.
+var _veer_rate := 2.0
+var _veer_phase := 0.0
+var _peel_in := 6.0
+var _peel_t := -1.0
+var _peel_amp := 0.0
+# Minding the player.
+var _mind_in := 4.0
+var _mind_left := 0.0
+var _stared := 0.0
+var _growl_cd := 0.0
 
 
 func init_member(p_manager: PackManager, p_index: int) -> void:
@@ -176,6 +239,11 @@ func init_member(p_manager: PackManager, p_index: int) -> void:
 	_surge_in = rng.randf_range(3.0, 10.0)
 	_swap_in = rng.randf_range(6.0, 14.0)
 	_aware_in = rng.randf_range(0.0, 1.0)
+	_veer_rate = TAU / rng.randf_range(float(VEER_SECONDS[0]), float(VEER_SECONDS[1]))
+	_veer_phase = rng.randf() * TAU
+	_peel_in = rng.randf_range(2.0, float(PEEL_EVERY[1]))
+	_mind_in = rng.randf_range(1.0, float(GLANCE_EVERY[1]))
+	_growl_cd = rng.randf_range(0.0, GROWL_REST)
 
 
 ## How bold this raptor is (0 to 1): the boldest points at prey.
@@ -384,7 +452,49 @@ func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 	if player.stalking:
 		lateral *= 0.75
 		ahead = minf(ahead, 0.5)
-	var slot := head * ahead + right * (lateral * _side)
+
+	# Veering. The raptor's place in the pack swings from side to side, and it is pushed
+	# along that swing as well as drawn to it, so its whole body turns out and back in:
+	# it runs a snaking line beside the player's straight one. The swing is a fixed angle
+	# off the player's line, so it is wider the faster he goes. Raptors further back
+	# start each swing a little later, which sends a ripple down the pack.
+	var calm := (0.35 if player.stalking else 1.0) * (0.5 if manager.rex != null else 1.0) * moving
+	var swing := deg_to_rad(VEER_DEGREES) * float(VEER[role]) * calm
+	var reach := maxf(ps, VEER_FLOOR) * tan(swing) / _veer_rate
+	var ph := t * _veer_rate + _veer_phase + _slot_ahead * VEER_RIPPLE
+	var veer := (sin(ph) + 0.45 * sin(ph * 0.37 + 1.3)) * reach
+	var veer_speed := (cos(ph) + 0.45 * 0.37 * cos(ph * 0.37 + 1.3)) * reach * _veer_rate
+	# Peeling away: out from the player in one smooth arc, and back.
+	_peel_in -= delta
+	if _peel_t < 0.0 and _peel_in <= 0.0 and moving > 0.6 and calm > 0.6:
+		_peel_t = 0.0
+		_peel_amp = PEEL_METRES * randf_range(0.6, 1.2) * float(VEER[role])
+		_peel_in = randf_range(float(PEEL_EVERY[0]), float(PEEL_EVERY[1])) / (1.5 if role == Role.RESTLESS else 1.0)
+	var out := signf(_side if absf(_side) > 0.01 else 1.0)
+	if _peel_t >= 0.0:
+		_peel_t += delta
+		var k := _peel_t / PEEL_SECONDS
+		if k >= 1.0:
+			_peel_t = -1.0
+		else:
+			var bump := sin(k * PI)
+			veer += out * _peel_amp * bump * bump
+			veer_speed += out * _peel_amp * sin(k * TAU) * PI / PEEL_SECONDS
+	var across := lateral * _side + veer
+	# Never through the player: a swing inwards stops short of him unless the raptor is
+	# crossing over well in front of him or behind.
+	if absf(ahead) < 3.5 and absf(_side) >= 0.7 and across * out < 1.6:
+		across = out * 1.6
+		veer_speed = 0.0
+	var slot := head * ahead + right * across
+
+	# A glance across at the player now and then (the head turns in _animate_extra).
+	_mind_left -= delta
+	_mind_in -= delta
+	if _mind_in <= 0.0 and moving > 0.5:
+		_mind_in = randf_range(float(GLANCE_EVERY[0]), float(GLANCE_EVERY[1]))
+		_mind_left = randf_range(float(GLANCE_SECONDS[0]), float(GLANCE_SECONDS[1]))
+		glance_count += 1
 
 	var goal := player.global_position + pv * 0.45 + slot
 	var to := goal - global_position
@@ -395,7 +505,7 @@ func _follow(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 		return Vector3.ZERO
 	if moving < 0.15 and dist < 1.2:
 		return Vector3.ZERO
-	var desired := pv * moving + to * 1.7
+	var desired := pv * moving + to * 1.7 + right * (veer_speed * moving)
 	if dist > 25.0:
 		desired = to.normalized() * top * 1.2
 	return desired
@@ -554,7 +664,36 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 			return to_p.normalized() * minf(top, 4.0 + dp * 0.3)
 	_act_left -= delta
 	_play_cd -= delta
+	_growl_cd -= delta
+	# Being looked at. A raptor that is up and not busy turns to watch the player back,
+	# and a bold one that is stared at for long enough growls at him.
+	var aimed := player is HunterPlayer and (player as HunterPlayer).aiming()
+	if _looked_at_by(player, dp):
+		_stared += delta * (2.0 if aimed else 1.0)
+	else:
+		_stared = maxf(_stared - delta * 2.0, 0.0)
+	if _rest == 0 and not body.rest_busy() and manager.rex == null \
+			and (_act == Act.LOOK or _act == Act.WANDER or _act == Act.SNIFF or _act == Act.WATCH):
+		if _stared > STARE_GROWL and _growl_cd <= 0.0 and _bold > 0.35:
+			_start_growl()
+		elif _stared > STARE_WATCH and _act != Act.WATCH:
+			_start_watch(randf_range(2.0, 4.0))
 	match _act:
+		Act.WATCH, Act.GROWL:
+			if _act_left <= 0.0:
+				if _act == Act.GROWL:
+					_growl_cd = GROWL_REST * randf_range(1.0, 2.0)
+					# The boldest finish with a bark.
+					if _bold > 0.7 and randf() < 0.5:
+						body.act("call")
+				_set_act(Act.LOOK, randf_range(1.5, 3.5))
+				return Vector3.ZERO
+			if _act == Act.GROWL:
+				_idle_crouch = 0.45
+			# Square up to him first. (Animals here turn by stepping, not on the spot.)
+			if dp > 0.5 and absf(angle_difference(yaw, atan2(-to_p.x, -to_p.z))) > 0.4:
+				return to_p.normalized() * 0.7
+			return Vector3.ZERO
 		Act.SETTLE, Act.POST, Act.WANDER:
 			var d := _act_goal - global_position
 			d.y = 0.0
@@ -563,9 +702,12 @@ func _idle(player: RaptorPlayer, top: float, delta: float) -> Vector3:
 					_set_act(Act.LOOK, randf_range(6.0, 12.0))
 				elif _act == Act.WANDER and randf() < 0.3 + _curious * 0.5:
 					_start_sniff()
-				elif _act == Act.SETTLE and randf() < 0.5:
-					# Just arrived: a look round first.
-					_set_act(Act.LOOK, randf_range(1.0, 3.0))
+				elif _act == Act.SETTLE and randf() < 0.75:
+					# Just arrived: a look at the player first (what now?), or a look round.
+					if randf() < float(MIND_PLAYER[role]) + 0.2 and manager.rex == null:
+						_start_watch(randf_range(1.2, 2.8))
+					else:
+						_set_act(Act.LOOK, randf_range(1.0, 3.0))
 				else:
 					_pick_act()
 				return Vector3.ZERO
@@ -635,7 +777,18 @@ func _pick_act() -> void:
 	var w_play := 3.0 * _playful if mate != null else 0.0
 	var prey := manager.seen_prey
 	var w_point := 8.0 if (manager.pointer == self and prey != null and prey.global_position.distance_to(global_position) > POINT_STOP + 2.0) else 0.0
-	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point)
+	# Minding the player: a long look at him, and from the bold ones a growl.
+	var w_watch := 1.0 + 4.0 * float(MIND_PLAYER[role])
+	var w_growl := 2.5 * _bold if (_growl_cd <= 0.0 and _bold > 0.35) else 0.0
+	var roll := randf() * (w_look + w_wander + w_sniff + w_rest + w_play + w_point + w_watch + w_growl)
+	if roll < w_growl:
+		_start_growl()
+		return
+	roll -= w_growl
+	if roll < w_watch:
+		_start_watch(randf_range(2.0, 5.0))
+		return
+	roll -= w_watch
 	if roll < w_point:
 		_point_from = global_position
 		_set_act(Act.POINT, randf_range(6.0, 10.0))
@@ -681,6 +834,35 @@ func _start_sniff() -> void:
 	_set_act(Act.SNIFF, randf_range(1.8, 3.0))
 
 
+## Turn to the player and watch him for a while.
+func _start_watch(seconds: float) -> void:
+	_set_act(Act.WATCH, seconds)
+	watch_count += 1
+
+
+## Turn to the player and growl at him: head low, hackles down, jaws parted. (Seen, not
+## heard, while the game's sound is switched off.)
+func _start_growl() -> void:
+	_stared = 0.0
+	_set_act(Act.GROWL, randf_range(float(GROWL_SECONDS[0]), float(GROWL_SECONDS[1])))
+	growl_count += 1
+	if Game.audio != null:
+		Game.audio.play("rex_growl", global_position, -8.0, randf_range(1.5, 1.9))
+
+
+## True when the player is looking straight at this raptor from close enough to matter.
+func _looked_at_by(player: RaptorPlayer, dp: float) -> bool:
+	if dp > STARE_REACH or player.camera == null:
+		return false
+	var to_me := centre() - player.camera.global_position
+	return to_me.length() > 0.5 and player.look_dir().dot(to_me.normalized()) > cos(deg_to_rad(STARE_DEGREES))
+
+
+## Where the player's eyes are, for looking at him.
+func _player_eyes(player: RaptorPlayer) -> Vector3:
+	return player.camera.global_position if player.camera != null else player.global_position + Vector3.UP * 1.2
+
+
 ## A playful packmate nearby that is up and doing nothing much.
 func _find_mate() -> PackMember:
 	for m in manager.members:
@@ -693,7 +875,7 @@ func _find_mate() -> PackMember:
 
 func is_free_to_play() -> bool:
 	return _idle_on and mode == Mode.FOLLOW and _rest == 0 and not body.rest_busy() \
-		and (_act == Act.LOOK or _act == Act.WANDER or _act == Act.SNIFF)
+		and (_act == Act.LOOK or _act == Act.WANDER or _act == Act.SNIFF or _act == Act.WATCH)
 
 
 ## A packmate has started a play-chase with this raptor: dodge it for a few seconds.
@@ -935,12 +1117,31 @@ func _animate_extra(delta: float) -> void:
 	if mode == Mode.FOLLOW and _idle_on and (_act == Act.CHASE or _act == Act.EVADE) and _mate != null and is_instance_valid(_mate):
 		look_at_point(_mate.centre())
 		return
+	var player := Game.player
+	if mode == Mode.FOLLOW and _idle_on and (_act == Act.WATCH or _act == Act.GROWL) and player != null:
+		look_at_point(_player_eyes(player))
+		if _act == Act.GROWL:
+			# The growl: head low and thrust out, jaws parted and shivering.
+			body.anim_bite = maxf(body.anim_bite, 0.32 + 0.1 * sin(manager.time * 23.0 + _seed))
+			body.anim_head_down = maxf(body.anim_head_down, 0.3)
+			body.anim_lunge = maxf(body.anim_lunge, 0.25)
+			body.look_pitch = clampf(body.look_pitch, -0.6, 0.15)
+		return
 	if mode == Mode.FOLLOW and _watch != null and is_instance_valid(_watch) and _watch.alive:
 		# Something caught its eye: prey, or the Tyrannosaurus.
 		look_at_point(_watch.centre())
 		return
-	if speed > 6.0:
-		look_ahead()
+	if speed > 6.0 or (mode == Mode.FOLLOW and not _idle_on and speed > 1.5):
+		# Running: eyes ahead, with a glance across at the player now and then.
+		if mode == Mode.FOLLOW and _mind_left > 0.0 and player != null:
+			look_at_point(_player_eyes(player))
+		else:
+			look_ahead()
+		return
+	# Standing about with the player right beside it, or being looked at: it looks at him.
+	if mode == Mode.FOLLOW and _idle_on and player != null \
+			and (_stared > 0.25 or global_position.distance_to(player.global_position) < NEAR_LOOK):
+		look_at_point(_player_eyes(player))
 		return
 	# At rest: glances of its own. Shadows keep an eye on the player; the others mostly
 	# look out, at the country or at whatever animals are about.
@@ -948,14 +1149,13 @@ func _animate_extra(delta: float) -> void:
 	if _glance_in <= 0.0:
 		_glance_in = randf_range(1.5, 4.5) * (1.6 if _rest != 0 else 1.0)
 		var r := randf()
-		var at_player := 0.45 if role == Role.SHADOW else 0.15
-		var player := Game.player
+		var at_player := float(MIND_PLAYER[role])
 		var prey := manager.seen_prey
 		if r < at_player and player != null:
-			_glance = player.global_position + Vector3.UP * 1.2
-		elif r < at_player + 0.25 and prey != null and is_instance_valid(prey):
+			_glance = _player_eyes(player)
+		elif r < at_player + 0.2 and prey != null and is_instance_valid(prey):
 			_glance = prey.centre()
-		elif player != null and r < 0.75:
+		elif player != null and r < 0.92:
 			# Out across the country, away from the player.
 			var out := global_position - player.global_position
 			out.y = 0.0

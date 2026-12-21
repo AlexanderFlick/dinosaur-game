@@ -74,9 +74,15 @@ As the hunter (menu, Settings, "Play as"):
 - **The pack**: 2 to 12 raptors, each with a personality it keeps all session: a shadow
   at your shoulder, flankers out wide, a scout ranging ahead, a straggler that lags and
   catches up, a restless one that weaves and starts chases. Running, they match your
-  speed but surge, drop back and swap sides, jump low rocks, cycads and carcasses in
-  their way, and only some follow your leaps. When you stand still they go to their own
-  spots and look about, sniff, wander, sit or lie down, play-chase and call. They notice
+  speed but nobody runs a straight line: each swings its line out and back in its own
+  rhythm, a ripple runs down the pack, now and then one peels away as if leaving and
+  curves back, and they surge, drop back and swap sides, jump low rocks, cycads and
+  carcasses in their way, and glance across at you. Only some follow your leaps. When
+  you stand still they go to their own spots and look about, sniff, wander, sit or lie
+  down, play-chase and call, and they mind you: they look at you, turn and watch you
+  back when you look at one of them, and the bold ones growl at you (stare one down, or
+  aim the rifle at it, and it growls sooner). The growl is seen, not heard, while the
+  game's sound is off. They notice
   prey unasked (one creeps forward and points) and bunch up to watch a Tyrannosaurus.
   They run prey down and cut it off, and take turns leaping onto big game while the
   rest circle out of reach.
@@ -196,7 +202,10 @@ tools/launcher/             the Windows desktop launcher
   `scripts/pack/pack_member.gd`. `ROLE_ORDER` is which personality each raptor gets,
   `RUN_SLOT` where each runs, `TRAITS` how lazy, curious, playful and bold it is, and
   `LEAP_CHANCE` how readily it follows your leaps. `_follow()` is travelling, `_idle()`
-  is what they do when you stand still, `_hunt()` is the attack.
+  is what they do when you stand still, `_hunt()` is the attack. How much they veer at
+  a run is `VEER_DEGREES` (the angle each swings off your line), `VEER` (each
+  personality's share of it), `VEER_SECONDS` and the `PEEL_*` numbers; how much they
+  mind you is `MIND_PLAYER`, `GLANCE_*`, `STARE_*` and `GROWL_*`.
 - **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
@@ -352,6 +361,9 @@ The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
   sends the pack, empties a magazine into the Triceratops and lets the rifle reload,
   then puts rounds into the Tyrannosaurus's head until it staggers. That run checks
   itself: an `AUTOTEST FAILED` line names anything that did not happen.
+- **Pack test**: `godot --headless --path . --fixed-fps 60 -- --autotest --pack` stands
+  still and stares at the boldest raptor (it must watch back, then growl), then sprints
+  and measures how far the raptors swing off your line. Add `--hunter` to do it on foot.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at

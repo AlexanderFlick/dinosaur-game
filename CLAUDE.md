@@ -324,7 +324,25 @@ where the tuning tables are.
   probe that was 29 of 100 low rocks (most rocks sit on broken ground) with none clipped.
 - The smoke test hardly touches any of this: the player is never still in it, and it
   rarely runs a raptor at a rock (`AUTOTEST hops=` is usually 0). Both agents proved
-  their half with temporary probe scenes, which were deleted.
+  their half with temporary probe scenes, which were deleted. The pack test does
+  cover standing and running: after touching `scripts/pack/`, run
+  `-- --autotest --pack` (and once with `--hunter` on the .NET edition). It stares at
+  the boldest raptor, then sprints, and fails if none watched, none growled, none
+  glanced, or the pack ran straight.
+- His first verdict (21 Dec 2026, after playing as the hunter): "The pack behavior felt
+  okay. Definitely needs more work." Asked what, he said: "I think their behaviors
+  while I'm running and then stopped. I want them to almost veer while they run. And
+  then I want them to be cognizant of me while stopped. Like look and growl at me",
+  and "I'm open to other ideas about how to make the raptor pack feel more alive".
+  Built from that, and not yet seen by him: veering (each raptor's slot swings a fixed
+  angle off the player's line, `VEER_*`, with a feed-forward push so the body really
+  turns; a ripple down the pack; peeling away and back, `PEEL_*`) and minding the
+  player (glances on the run, `GLANCE_*`; looking at him when idle, `MIND_PLAYER`;
+  `Act.WATCH` when he looks at one, `STARE_*`; `Act.GROWL` from the bold ones,
+  unprompted or after a long stare or an aimed rifle, `GROWL_*`). The growl is a pose
+  (head low, jaws parted and shivering) with no sound: sound is off. Ask how the
+  swing reads at a sprint (about 20 degrees each side in the test) before turning it
+  up or down.
 - Known risk: the scout runs about 10 m ahead and keeps lookout 13 to 20 m out, so prey
   (which take fright at 36 m) may notice the pack earlier than before.
 - Running agents side by side in one working tree works if their files do not overlap,

@@ -10,6 +10,11 @@ extends Node
 ## magazine into the Triceratops and lets the rifle reload, sends the pack, and puts
 ## rounds into the Tyrannosaurus's head until it staggers. That run also checks itself and prints
 ## AUTOTEST FAILED lines for anything that did not happen.
+##
+## With --pack (as a raptor or as the hunter) it tests the pack's manners instead of the
+## hunt: it stands still and stares at the boldest raptor (which should watch back and
+## then growl), then sprints for eight seconds and measures how far the raptors swing off
+## the player's line. That run checks itself too.
 
 var main: Node
 var out_dir := ""
@@ -38,6 +43,11 @@ var _reload_seen := false
 var _empty_seen := false
 var _hurt_seen := false
 var _failures: Array = []
+# The pack test.
+var _pack_test := false
+var _stare: PackMember
+var _running := false
+var _swing: Dictionary = {}
 
 
 func _ready() -> void:
@@ -47,6 +57,10 @@ func _ready() -> void:
 		DirAccess.make_dir_recursive_absolute(out_dir)
 	await get_tree().process_frame
 	var player: RaptorPlayer = Game.player
+	if OS.get_cmdline_user_args().has("--pack"):
+		_hunter = player as HunterPlayer
+		_pack_plan()
+		return
 	# Stage the cast in front of the player so the run always has something to hunt.
 	var fwd := player.flat_look()
 	var right := Vector3(-fwd.z, 0.0, fwd.x)
@@ -216,6 +230,76 @@ func _hunter_plan() -> void:
 	]
 
 
+## The pack's manners: what it does about the player standing, staring and running.
+func _pack_plan() -> void:
+	_pack_test = true
+	PackMember.watch_count = 0
+	PackMember.growl_count = 0
+	PackMember.glance_count = 0
+	_plan = [
+		[3.0, func() -> void:
+			# Stare at the boldest raptor in reach. It should watch back, then growl.
+			var best := -1.0
+			for m: PackMember in Game.pack.members:
+				if m.alive and m.global_position.distance_to(Game.player.global_position) < PackMember.STARE_REACH - 3.0 and m.boldness() > best:
+					best = m.boldness()
+					_stare = m
+			if _stare == null:
+				_failures.append("no raptor stayed near the standing player")],
+		[13.0, func() -> void:
+			print("AUTOTEST pack standing: watched=%d growled=%d" % [PackMember.watch_count, PackMember.growl_count])
+			if PackMember.watch_count < 1:
+				_failures.append("no raptor turned to watch the player")
+			if PackMember.growl_count < 1:
+				_failures.append("no raptor growled at the player, though one was stared at for ten seconds")
+			_stare = null
+			_running = true
+			_press("move_forward", true)
+			_press("sprint", true)],
+		[21.0, func() -> void:
+			_running = false
+			for a in ["move_forward", "sprint"]:
+				Input.action_release(a)
+			var widest := 0.0
+			var total := 0.0
+			for key: int in _swing.keys():
+				widest = maxf(widest, float(_swing[key]))
+				total += float(_swing[key])
+			var mean := total / maxf(float(_swing.size()), 1.0)
+			print("AUTOTEST pack running: raptors=%d swing=%.1f deg each side on average (widest %.1f), glances=%d" % [
+				_swing.size(), rad_to_deg(mean), rad_to_deg(widest), PackMember.glance_count])
+			if rad_to_deg(mean) < 5.0:
+				_failures.append("the raptors ran almost straight (%.1f degrees of swing)" % rad_to_deg(mean))
+			if PackMember.glance_count < 1:
+				_failures.append("no running raptor glanced at the player")
+			_finish()],
+	]
+
+
+## One tick of the pack test: hold the stare, and while running measure each raptor's
+## line against the player's.
+func _pack_tick() -> void:
+	var player: RaptorPlayer = Game.player
+	if _stare != null and is_instance_valid(_stare) and _stare.alive:
+		var to := _stare.centre() - player.camera.global_position
+		var yaw := atan2(-to.x, -to.z)
+		var pitch := atan2(to.y, Vector2(to.x, to.z).length())
+		if _hunter != null:
+			_hunter.aim_at(yaw, pitch)
+		else:
+			player.look_yaw = yaw
+			player.look_pitch = pitch
+	if _running and player.horizontal_speed() > 6.0 and _t > 15.0:
+		var head := player.heading()
+		for m: PackMember in Game.pack.members:
+			var v := Vector3(m.vel.x, 0.0, m.vel.z)
+			if not m.alive or m.mode != PackMember.Mode.FOLLOW or v.length() < 4.0:
+				continue
+			var off := absf(head.signed_angle_to(v.normalized(), Vector3.UP))
+			var key := m.get_instance_id()
+			_swing[key] = maxf(float(_swing.get(key, 0.0)), off)
+
+
 func _start_fire(aim: bool) -> void:
 	_fire = true
 	_fire_new = true
@@ -302,7 +386,7 @@ func _menu_shot() -> void:
 
 ## The hunter's aim and trigger, every drawn frame (the rifle fires on drawn frames).
 func _process(_delta: float) -> void:
-	if _hunter == null or _plan.is_empty() or not _hunter.alive:
+	if _hunter == null or _pack_test or _plan.is_empty() or not _hunter.alive:
 		return
 	if _aim_at != null and is_instance_valid(_aim_at) and _aim_at.alive:
 		var at := _aim_at.centre()
@@ -344,6 +428,9 @@ func _physics_process(delta: float) -> void:
 	while _step < _plan.size() and _t >= float(_plan[_step][0]):
 		(_plan[_step][1] as Callable).call()
 		_step += 1
+	if _pack_test:
+		_pack_tick()
+		return
 	if _hunter != null:
 		return
 	# Steering for each phase of the run.
@@ -370,7 +457,7 @@ func _finish() -> void:
 		("%.0f" % _rex.health) if is_instance_valid(_rex) else "gone"])
 	print("AUTOTEST hops=%d lowest_clearance=%s" % [DinoAgent.hop_count,
 		("%.2f m" % DinoAgent.hop_worst_clear) if DinoAgent.hop_worst_clear < INF else "none"])
-	if _hunter != null:
+	if _hunter != null and not _pack_test:
 		var report: Dictionary = _hunter.gun.Report()
 		print("AUTOTEST hunter: shots=%d hits=%d kills=%d rounds=%d %s, emptied=%s reloaded=%s hurt=%s arms=%s" % [
 			int(report["shots"]), int(report["hits"]), int(report["kills"]), int(report["rounds"]), String(report["phase"]),
