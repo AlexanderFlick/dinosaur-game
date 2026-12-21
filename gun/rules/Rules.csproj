@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The study's rules in plain C#: guns, recoil, spread, damage, near misses, enemy nerve and brains, cover, sound
+    recipes. No Godot types here, ever, so every rule runs in the unit tests (tests/Rules.Tests). The Godot project
+    (godot/) references this project and only presents what the rules decide.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>FpsStudy.Rules</AssemblyName>
+    <RootNamespace>FpsStudy.Rules</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

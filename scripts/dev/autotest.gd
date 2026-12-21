@@ -4,6 +4,11 @@ extends Node
 ##
 ##   godot --headless --path . --fixed-fps 60 -- --autotest
 ##   godot --path . --fixed-fps 6 -- --autotest=/tmp/shots --quality=1
+##
+## With --hunter (and the .NET edition of Godot) it plays the hunter instead: walks,
+## shoots a Gallimimus, empties a magazine into the Triceratops and lets the rifle reload,
+## sends the pack, and meets the Tyrannosaurus. That run also checks itself and prints
+## AUTOTEST FAILED lines for anything that did not happen.
 
 var main: Node
 var out_dir := ""
@@ -18,6 +23,17 @@ var _max_speed := 0.0
 var _max_height := 0.0
 var _latched_seen := false
 var _plan: Array = []
+# The hunter's run.
+var _hunter: HunterPlayer
+var _aim_at: DinoAgent
+var _aim_head := false
+var _fire := false
+var _fire_new := false
+var _aim_in := false
+var _reload_seen := false
+var _empty_seen := false
+var _hurt_seen := false
+var _failures: Array = []
 
 
 func _ready() -> void:
@@ -42,6 +58,12 @@ func _ready() -> void:
 	_rex = wl.spawn("tyrannosaur", "apex", rp, rp, 902)
 	for a in wl.agents:
 		a.died.connect(func(_a: DinoAgent, _k: Node3D) -> void: _kills += 1)
+	if player is HunterPlayer:
+		_hunter = player
+		_hunter_plan()
+		return
+	if main.get("_mode_forced") and OS.get_cmdline_user_args().has("--hunter"):
+		_failures.append("asked for the hunter, but this run is a raptor (is this the .NET edition, with the C# built?)")
 
 	_plan = [
 		[0.5, func() -> void: _shot("01_start")],
@@ -98,6 +120,87 @@ func _ready() -> void:
 			else:
 				_finish()],
 	]
+
+
+## The hunter's run: every part of carrying and firing the rifle in this world.
+func _hunter_plan() -> void:
+	_hunter.hurt.connect(func(_amount: float) -> void: _hurt_seen = true)
+	_hunter.gun.SetSteady(true)
+	_plan = [
+		[0.5, func() -> void:
+			print("AUTOTEST hunter: ", _hunter.gun.Report())
+			_shot("h01_start")],
+		[0.7, func() -> void:
+			_press("move_forward", true)
+			_press("sprint", true)],
+		[1.6, func() -> void:
+			_press("sprint", false)
+			_press("jump", true)],
+		[1.8, func() -> void:
+			_press("jump", false)
+			_press("move_forward", false)
+			# A Gallimimus, from the hip.
+			_aim_at = _prey
+			_start_fire(false)],
+		[2.2, func() -> void: _shot("h02_firing")],
+		[3.4, func() -> void:
+			_fire = false
+			if is_instance_valid(_prey) and _prey.alive:
+				_failures.append("the Gallimimus survived %d shots (%d hits)" % [int(_hunter.gun.Report()["shots"]), int(_hunter.gun.Report()["hits"])])
+			# The menu and back, and the pack sent by hand.
+			main.call("_open_menu")
+			main.call("_resume")
+			_press("stalk", true)
+			_aim_at = _tri
+			_aim_in = true],
+		[4.0, func() -> void:
+			_press("pack_attack", true)
+			_shot("h03_aimed")],
+		[4.1, func() -> void:
+			_press("pack_attack", false)
+			if Game.pack.focus != _tri:
+				_failures.append("F did not send the pack at the Triceratops")
+			# The rest of the magazine into the Triceratops, aimed in, until the rifle reloads itself.
+			_start_fire(true)],
+		[8.6, func() -> void:
+			_fire = false
+			_press("stalk", false)
+			if not _empty_seen:
+				_failures.append("the magazine never ran dry")
+			if not _reload_seen:
+				_failures.append("the rifle never reloaded")
+			_shot("h04_reloaded")],
+		[9.0, func() -> void:
+			# The Tyrannosaurus, close enough to come for the hunter.
+			if is_instance_valid(_rex):
+				_rex.global_position = Game.terrain.snap(_hunter.global_position + _hunter.flat_look() * 30.0)
+				_rex.reset_physics_interpolation()
+			_aim_at = _rex
+			_aim_head = true
+			_start_fire(true)],
+		[10.6, func() -> void:
+			# A blow from the side, so being hurt is exercised whatever the Tyrannosaurus decides to do.
+			var from := Node3D.new()
+			add_child(from)
+			from.global_position = _hunter.global_position + Basis(Vector3.UP, _hunter.look_yaw).x * 3.0
+			_hunter.take_damage(14.0, from)
+			from.queue_free()
+			if not _hurt_seen:
+				_failures.append("a blow did not hurt the hunter")],
+		[11.0, func() -> void: _shot("h05_rex")],
+		[15.0, func() -> void: _shot("h06_rex_close")],
+		[18.0, func() -> void:
+			_fire = false
+			for a in ["move_forward", "sprint", "jump", "stalk", "pack_attack"]:
+				Input.action_release(a)
+			_finish()],
+	]
+
+
+func _start_fire(aim: bool) -> void:
+	_fire = true
+	_fire_new = true
+	_aim_in = aim
 
 
 ## Poke the parts a scripted run would not reach on its own: a kill, feeding, the roar,
@@ -178,6 +281,27 @@ func _menu_shot() -> void:
 	_finish()
 
 
+## The hunter's aim and trigger, every drawn frame (the rifle fires on drawn frames).
+func _process(_delta: float) -> void:
+	if _hunter == null or _plan.is_empty() or not _hunter.alive:
+		return
+	if _aim_at != null and is_instance_valid(_aim_at) and _aim_at.alive:
+		var at := _aim_at.centre()
+		if _aim_head and _aim_at.body.skeleton != null and _aim_at.body.bone.has("head"):
+			at = _aim_at.body.skeleton.global_transform * _aim_at.body.skeleton.get_bone_global_pose(int(_aim_at.body.bone["head"])).origin
+		var to := at - _hunter.camera.global_position
+		_hunter.aim_at(atan2(-to.x, -to.z), atan2(to.y, Vector2(to.x, to.z).length()))
+	elif _fire:
+		_fire = false
+	_hunter.gun.ScriptInput(_fire, _fire and _fire_new, false, _aim_in)
+	_fire_new = false
+	var report: Dictionary = _hunter.gun.Report()
+	if String(report["phase"]) == "Reloading":
+		_reload_seen = true
+	if int(report["rounds"]) == 0:
+		_empty_seen = true
+
+
 func _physics_process(delta: float) -> void:
 	var player: RaptorPlayer = Game.player
 	if player == null or _plan.is_empty():
@@ -199,6 +323,8 @@ func _physics_process(delta: float) -> void:
 	while _step < _plan.size() and _t >= float(_plan[_step][0]):
 		(_plan[_step][1] as Callable).call()
 		_step += 1
+	if _hunter != null:
+		return
 	# Steering for each phase of the run.
 	if _t >= 4.4 and _t < 9.0 and is_instance_valid(_tri) and _tri.alive and player.latched_to == null:
 		var d := player.global_position.distance_to(_tri.global_position)
@@ -223,7 +349,22 @@ func _finish() -> void:
 		("%.0f" % _rex.health) if is_instance_valid(_rex) else "gone"])
 	print("AUTOTEST hops=%d lowest_clearance=%s" % [DinoAgent.hop_count,
 		("%.2f m" % DinoAgent.hop_worst_clear) if DinoAgent.hop_worst_clear < INF else "none"])
+	if _hunter != null:
+		var report: Dictionary = _hunter.gun.Report()
+		print("AUTOTEST hunter: shots=%d hits=%d kills=%d rounds=%d %s, emptied=%s reloaded=%s hurt=%s arms=%s" % [
+			int(report["shots"]), int(report["hits"]), int(report["kills"]), int(report["rounds"]), String(report["phase"]),
+			str(_empty_seen), str(_reload_seen), str(_hurt_seen), str(report["arms"])])
+		if int(report["shots"]) < 30:
+			_failures.append("only %d shots were fired" % int(report["shots"]))
+		if int(report["hits"]) < 10:
+			_failures.append("only %d shots hit an animal" % int(report["hits"]))
+		if int(report["kills"]) < 1:
+			_failures.append("the rifle killed nothing")
+		if not bool(report["arms"]):
+			_failures.append("the rifle has no arms (gun/models/third_party did not load)")
+	for f: String in _failures:
+		print("AUTOTEST FAILED: ", f)
 	if FileAccess.file_exists(Game.save_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.save_path))
 	print("AUTOTEST DONE")
-	get_tree().quit()
+	get_tree().quit(1 if not _failures.is_empty() else 0)

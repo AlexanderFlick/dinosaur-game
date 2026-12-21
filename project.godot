@@ -25,6 +25,10 @@ window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[dotnet]
+
+project/assembly_name="RaptorPack"
+
 [physics]
 
 common/physics_ticks_per_second=60

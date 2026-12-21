@@ -3,6 +3,9 @@
 A first-person velociraptor game for Godot 4. You run, leap and pounce as a raptor at the
 head of a pack that flows around you like a shoal, and hunt other dinosaurs together.
 
+You can also play **the hunter**: a person on foot with a rifle, leading the same pack
+(see [The hunter](#the-hunter)).
+
 Almost everything is generated in code: terrain, sky, grass, ferns, dinosaurs and their
 animation. The conifers are the exception: the firs, the pines and their saplings are
 scanned trees from Poly Haven, cut down for the game (see
@@ -15,6 +18,14 @@ for now (see [Sound](#sound)).
 2. Open `project.godot` in Godot and press **F5**.
 
 The game opens on the customization screen. Press **Hunt** to start.
+
+The hunter needs the **.NET edition** of Godot 4.7.2 and the .NET SDK (8 or newer), and
+the game's C# built once and after any change to it: `dotnet build RaptorPack.csproj`
+(on Windows, `tools\build_gun.ps1` does it only when something changed). Without that
+the game still runs; you are a raptor and the hunter cannot be picked.
+`tools/launcher/Raptor Pack.cmd` is a Windows desktop launcher that finds Godot, builds
+the rifle, prepares the project after an update and starts the game; set its `$game` line
+to where the game is.
 
 ## Controls
 
@@ -37,6 +48,19 @@ The game opens on the customization screen. Press **Hunt** to start.
 
 Pounce onto a big animal to cling to its flank and bite; leap clear with jump before it
 shakes you off.
+
+As the hunter (menu, Settings, "Play as"):
+
+| Action | Keyboard / mouse | Controller |
+| --- | --- | --- |
+| Move, look, sprint, jump | as above | as above |
+| Crouch (prey notices you later; the pack creeps too) | Ctrl or C | B |
+| Fire | Left mouse | Right trigger |
+| Aim down the sight | Right mouse | Left trigger |
+| Reload | R | Left shoulder |
+| Sight brightness | [ and ], or the wheel while aiming | |
+| Send the pack at what you look at | F | X |
+| Call the pack back | Q | Y |
 
 ## What is in this first build
 
@@ -81,6 +105,35 @@ shakes you off.
   drifts from one mood to the next every few minutes; press **M** to jump to the next
   one, or pick one to hold under Settings, "Sky and light". Storm light has lightning.
 
+## The hunter
+
+A second way to play: a person on foot with a rifle, and the raptor pack is yours. Pick
+it in the menu under Settings, "Play as" (the hunt starts again), or start with
+`-- --hunter`.
+
+- **The rifle** is the one from Alex's FPS Study lab, brought over whole: automatic fire
+  with recoil you pull against, a spread cone the crosshair shows, aiming down a
+  holographic sight, tactical and empty reloads played by the arms, tracers and the
+  wake behind each round, impacts, dropped magazines, hit markers, and its own
+  synthesised sounds. `gun/README.md` says what came from the lab and what was changed.
+- **Its sounds are on** even though the rest of the game's sound is off.
+- **The pack** follows you as it follows a raptor, creeps when you crouch, and goes for
+  whatever you shoot. F still sends it at what you look at; Q calls it back. Your shots
+  pass through your own raptors.
+- **What a shot hits**: the ground, trunks, rocks and water as they are, and animals by
+  their body plan (a chain of capsules down the spine and legs, and the head where it is
+  this frame). The head takes double damage, legs and tail three quarters. A Triceratops
+  still shrugs off most of what hits it from the front.
+- **You** have 100 health, walk at 5.6 m/s and sprint at 8.6, far slower than anything
+  that wants to eat you. You have no body or shadow of your own yet, only the arms.
+
+Where to tune it: `gun/data/weapons.json` (the rifle: damage, rate of fire, recoil,
+spread, reload, how it sits in view), `gun/data/player.json` (how the hunter moves),
+`gun/data/feel.json` (every feedback layer, each with a switch), `gun/data/sounds.json`
+(the sound recipes). Save one while the game runs and it reloads within half a second;
+a mistake shows as a message and the last good numbers stay. Hit shapes are
+`DinoAgent.shot_test()`; what a hit does is `HunterPlayer.gun_hit()`.
+
 ## Project layout
 
 ```
@@ -92,7 +145,8 @@ scripts/
   main.gd                   builds the world and switches between menu and hunt
   world/                    terrain, vegetation, scanned trees, sky/sun/fog/water, quality presets
   dino/                     species data, procedural mesh + skeleton + animation, AI base
-  player/                   first-person controller and the visible snout and claws
+  player/                   first-person controller and the visible snout and claws;
+                            hunter_player.gd, the body that carries the rifle
   pack/                     pack members and the pack manager
   enemies/                  wildlife AI and spawning
   fx/                       particles and synthesised audio (audio is switched off)
@@ -101,6 +155,10 @@ scripts/
 shaders/                    sky, terrain, ground cover, fronds, trees, skin, feathers, water
 assets/trees/               the scanned firs and pines: models, textures, and how they were made
 tools/trees/                scripts that cut Poly Haven's trees down (Blender and Python)
+gun/                        the hunter's rifle (C#, from the FPS Study lab): see gun/README.md
+RaptorPack.csproj, .sln     build gun/src; only the hunter needs them
+tools/build_gun.ps1         builds it on Windows when something changed
+tools/launcher/             the Windows desktop launcher
 ```
 
 ### Where to tune things
@@ -154,6 +212,11 @@ arranged so those can be dropped in without touching gameplay:
   (Sound is currently off; see [Sound](#sound).)
 - The firs and pines show how a scanned model goes in (`assets/trees/README.md`). Tree
   ferns, cycads, ferns and rocks are still generated meshes in `vegetation.gd`.
+
+The hunter's rifle is generated too (a Blender script in the lab builds the model; every
+sound is synthesised). Its arms are the one thing in the repo that is not CC0 or made
+for it: "Rigged FPS Arms" by RafaP, from "Fps arms" by DJMaesen, CC BY 4.0, credited in
+the menu's Controls tab and in `gun/models/third_party/rigged-fps-arms/SOURCE.md`.
 
 Graphics presets (menu, Settings tab): Low, Medium, High (volumetric fog, four shadow
 cascades), Ultra (adds SDFGI and SSIL).
@@ -246,7 +309,10 @@ godot --path . res://scenes/dev_gallery.tscn -- --perf --quality=2
 
 Sound is switched off. The first build synthesised every sound in code, and those were
 placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the top of
-`scripts/game.gd` to bring it back, along with the volume slider in the menu.
+`scripts/game.gd` to bring it back.
+
+The hunter's rifle is the exception: its own sounds (the lab's, synthesised from
+`gun/data/sounds.json`) play. The volume slider in the menu's Settings tab sets how loud.
 
 ## Developer tools
 
@@ -261,6 +327,11 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
 
   With a window and a folder it also saves screenshots:
   `godot --path . --fixed-fps 6 -- --autotest=C:/tmp/shots`
+
+  Add `--hunter` (on the .NET edition, with the C# built) and it plays the hunter
+  instead: walks, shoots a Gallimimus, sends the pack, empties a magazine into the
+  Triceratops and lets the rifle reload, then meets the Tyrannosaurus. That run checks
+  itself: an `AUTOTEST FAILED` line names anything that did not happen.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at
@@ -281,6 +352,8 @@ placeholders. The code is still there: set `SOUND_ENABLED` to `true` near the to
   (the snout is; the claws are still generated), and recorded sound.
 - More scanned plants. Poly Haven also has two tree stumps that would go in the same
   way as the firs and pines. It has no tree ferns or cycads, so those stay generated.
+- For the hunter: animals that react to gunfire that misses them (they only react to
+  being hit), a body and a shadow, friendly fire, more guns, and the lab's camera lens.
 - Rebinding controls in the menu.
 - A goal structure: this is a sandbox hunt with no progression or win state.
 - Rain, and a true day/night clock (the moods are fixed looks, not times of day).

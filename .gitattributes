@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.wav binary
+# Windows batch files need CRLF line ends whatever the machine that checks them out.
+*.cmd text eol=crlf

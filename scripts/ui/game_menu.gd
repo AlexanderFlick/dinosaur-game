@@ -357,6 +357,18 @@ func _build_settings() -> Control:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 12)
+	# Who you play. Changing it starts the hunt again (scripts/main.gd).
+	var who := OptionButton.new()
+	who.add_item("A raptor")
+	who.add_item("The hunter: on foot with a rifle, leading the pack")
+	who.set_meta("setting", "hunter")
+	if not HunterPlayer.available():
+		who.set_item_disabled(1, true)
+		who.tooltip_text = "The hunter needs the .NET edition of Godot with the game's C# built (the desktop launcher does that)."
+	who.item_selected.connect(func(i: int) -> void:
+		if not _syncing:
+			_set_setting("hunter", i == 1))
+	_field(grid, "Play as", who)
 	var sens := _slider(0.2, 3.0, 0.05, func(v: float) -> void: _set_setting("mouse_sensitivity", v))
 	sens.set_meta("setting", "mouse_sensitivity")
 	_field(grid, "Look sensitivity", sens)
@@ -369,7 +381,8 @@ func _build_settings() -> Control:
 	var rush := _slider(0.0, 1.5, 0.05, func(v: float) -> void: _set_setting("speed_feel", v))
 	rush.set_meta("setting", "speed_feel")
 	_field(grid, "Sense of speed", rush)
-	if Game.SOUND_ENABLED:
+	# The game's own sound is off, but the hunter's rifle is heard.
+	if Game.SOUND_ENABLED or HunterPlayer.available():
 		var vol := _slider(0.0, 1.0, 0.02, func(v: float) -> void: _set_setting("volume", v))
 		vol.set_meta("setting", "volume")
 		_field(grid, "Volume", vol)
@@ -428,7 +441,14 @@ Customize / pause       Tab or Esc
 Fullscreen                    F11
 
 Pounce onto big animals to cling on and bite. Leap clear with Space
-before they shake you off. Controllers work too."""
+before they shake you off. Controllers work too.
+
+As the hunter (Settings, Play as): fire Left mouse, aim Right mouse,
+reload R, crouch Ctrl, sight brightness [ and ]. Q calls the pack back,
+and the pack goes for whatever you shoot.
+
+The hunter's arms: "Rigged FPS Arms" by RafaP, from "Fps arms" by
+DJMaesen (CC BY 4.0)."""
 	return _label(text, 19, 0.9)
 
 

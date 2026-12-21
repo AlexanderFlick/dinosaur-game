@@ -1,0 +1,318 @@
+{
+  // The guns. Everything about one gun lives in its block: how it fires, hurts, reloads, kicks and looks.
+  // Save while the game runs and it reloads within a second (a mistake shows in red and the last good numbers stay).
+  // Keys 1 to 9 hold the loadout's guns in order. Angles in degrees, times in seconds, distances in metres.
+  "loadout": ["rifle"],
+  "weapons": {
+    "rifle": {
+      "name": "Rifle",
+      "blurb": "Automatic, 30 rounds. The baseline every other gun gets compared to.",
+      "fire": {
+        "mode": "auto",               // auto, semi or burst
+        "roundsPerMinute": 650,       // was 720: a little slower, so a burst has a rhythm (the owner's ask)
+        "inputBufferSeconds": 0.12,   // a press this early still fires when the gun is ready
+        "raiseSeconds": 0.35,         // swapped to: time until it fires
+        "sprintToFireSeconds": 0.16   // after a sprint: time until it fires
+      },
+      "damage": {
+        "perHit": 22,
+        "headMultiplier": 2.0,
+        "limbMultiplier": 0.75,
+        "falloffStartMeters": 30,
+        "falloffEndMeters": 70,
+        "falloffMinFraction": 0.6,
+        "rangeMeters": 300,
+        "knockback": 0.6              // m/s pushed along the shot, divided by the target's mass
+      },
+      "ammo": {
+        "magazine": 30,
+        "chamber": true,              // a reload with rounds left holds 30 + 1
+        "reserve": -1,                // -1: endless
+        "lowAmmoAt": 8                // from here each shot adds a rising tick
+      },
+      "reload": {
+        "style": "magazine",
+        "tacticalSeconds": 1.7,       // rounds left
+        "emptySeconds": 2,          // empty: the bolt has to be closed too
+        "magOutAt": 0.19,              // fractions of the reload
+        "magInAt": 0.6,               // from here the new rounds count (firing skips the rest)
+        "boltAt": 0.84,
+        "fireCancels": true,          // pull the trigger before magInAt to stop reloading and shoot what is left
+        "cancelToFireSeconds": 0.1,
+        "autoReload": true,
+        "autoReloadDelaySeconds": 0.25
+      },
+      "spread": {
+        "hipDegrees": 1.4,            // half-angle of the cone shots land in
+        "adsDegrees": 0.15,
+        "moveDegrees": 1.2,           // added at walking speed
+        "airDegrees": 3.0,
+        "crouchMultiplier": 0.75,
+        "bloomPerShotDegrees": 0.22,
+        "bloomMaxDegrees": 2.2,
+        "bloomRecoveryDegreesPerSecond": 7.0,
+        "firstShotPerfect": true      // aimed in, the first shot after a pause flies dead centre
+      },
+      "recoil": {
+        "pitchDegrees": 0.38,         // how far one shot lifts the aim
+        "pitchJitterDegrees": 0.1,
+        "yawDegrees": 0.18,           // random side to side
+        "yawBiasDegrees": 0.03,       // drift right per shot (negative: left)
+        // A learnable spray instead of random: [yaw scale, pitch scale] for shot 1, 2, 3...
+        // e.g. [[0, 1], [0, 1.1], [0.4, 1.2], [0.8, 1], [-0.5, 0.9], [-1, 0.8]]
+        "pattern": [],
+        "firstShotMultiplier": 1.4,
+        "adsMultiplier": 0.7,
+        "crouchMultiplier": 0.85,
+        "recoverFraction": 0.8,       // share of each kick the gun brings back by itself (the rest you pull down)
+        "recoverDelaySeconds": 0.07,
+        "recoverDegreesPerSecond": 9.0,
+        "resetSeconds": 0.28,         // a pause this long starts a new spray
+        "maxClimbDegrees": 6.0
+      },
+      "ads": {
+        "fovMultiplier": 0.373,       // aimed in, the view zooms to 3x (the owner's ask; the real EXPS3 is 1x). The world is
+                                      // drawn again at the narrower view, so it stays as sharp: nothing is enlarged
+        "inSeconds": 0.17,            // hip to eye: accuracy gets there in exactly this; the drawn gun eases there (view.aim)
+        "outSeconds": 0.13,
+        "moveSpeedMultiplier": 0.6,
+        "sensitivityMultiplier": 0.4  // the mouse slows with the zoom
+      },
+      "threat": {
+        "nearMissMeters": 2.5,        // a shot passing this close to an enemy's body is a near miss
+        "power": 1.0                  // how much suppression its near misses add
+      },
+      "view": {
+        "model": "radian",                    // radian (the Blender model, tools/rifle_model) or blocks (the placeholder)
+        "hands": "rigged-fps-arms",           // the arms holding it (tools/hands_model; CC BY 4.0, credited in its SOURCE.md), or "" for none
+        "hipPosition": [0.19, -0.115, -0.31],  // metres from the eye: right, up, ahead (-)
+        "hipRotationDegrees": [0, -3.5, 11],      // at the hip the muzzle turns a little toward the crosshair
+        "hipFov": 53,                         // the gun's own view at the hip: its field of view, top to bottom (degrees)
+        "adsDepth": 0.085,                    // aimed in: how far ahead of the eye the gun's origin sits (cheek on the stock, the EOTech 8 cm out;
+                                              // its window's tunnel is flared for that distance: tools/rifle_model EYE_RELIEF)
+        "reticleDegrees": 3.2,                // the EOTech's ring, degrees across in the gun's own view (the real 68 MOA ring is 1.13;
+                                              // aimed in that view narrows to aimedSightFov, so the ring is drawn bigger too)
+        "aimedSightFov": 28,                  // aimed in, the gun's own view narrows from hipFov to this: the sight is magnified, so
+                                              // its window fills more of the screen (the eye stays where it was, so the
+                                              // window's tunnel stays edge on)
+        "aimedFocusBlur": 7,                  // aimed in, the sight goes out of focus by this many pixels (the eye is on the target
+                                              // 30 m away, the sight 8 cm away); the reticle, a hologram at infinity, stays sharp
+        // The reticle is lit, like the real one's laser: a red that burns toward white at the brightest steps, with a
+        // halo. The sight's buttons step it ([ and ], or the wheel aimed in); the player's step is saved in their
+        // settings, and this is where it starts.
+        "reticleColor": "#FF2A14",
+        "reticleSteps": 20,
+        "reticleBrightness": 12,
+        "reticleParallax": 0.3,               // the reticle drifts with this share of the sight's movement against the eye (the
+                                              // walk, breathing, a landing): a slight parallax; turning never moves it
+        // Aiming in: the gun travels from the hip to the eye as two hands carry it. It eases there (quick off the hip, soft
+        // onto the eye): the support hand travels, and the gun swings about that hand, the swing gone by the time the
+        // sight reaches the eye, so it comes in square.
+        "aim": {
+          "supportHandMeters": [0, -0.045, -0.125], // where the support hand holds the gun (under the handguard; gun space: +y up, -z to the muzzle)
+          "arcMeters": [0, 0.012, 0],         // halfway, the hand is this far off its straight line: a little up (lift, then draw in)
+          "swingDegrees": [5, 8, 12],         // the swing about the hand, most two thirds of the way: muzzle up, toward the middle, top leaning in
+          // Arriving, it locks in: a small, quick jolt as the stock meets the cheek and the shoulder. It pushes back (and a
+          // little down), the muzzle nods, and it is back where it rests after seatSeconds; seatBounce is how far it then
+          // swings past (0: never, it stops dead; 0.25 was the springy seat).
+          "seatMeters": 0.003,
+          "seatDegrees": 0.8,
+          "seatSeconds": 0.12,
+          "seatBounce": 0,
+          "seatViewDegrees": 0.15,            // the view takes the same jolt, the head on the stock (the aim does not move)
+          "breathMeters": 0.0006,             // breathing: a slow drift, a little more at the hip (the reticle stays on the aim)
+          "breathDegrees": 0.15
+        },
+        "sprintPosition": [0.12, -0.25, -0.4],
+        "sprintRotationDegrees": [-12, 40, 16],
+        "kickBackMeters": 0.035,      // the gun's own kick (first person view)
+        "kickUpDegrees": 2.6,
+        "kickRollDegrees": 1.8,
+        "kickSideMeters": 0.004,
+        "springStiffness": 280,
+        "springDamping": 24,
+        "punchPitchDegrees": 0.7,     // the camera's kick (visual only, the aim does not move)
+        "punchRollDegrees": 0.45,
+        "shakeTrauma": 0.1,
+        "fovPunchDegrees": 0.5,
+        // Aimed in, the share of each left, so the sight picture holds steadier through a burst (the owner's ask; the
+        // recoil itself, which moves the aim, is unchanged): the gun's own kick (the sight's housing jumps), the
+        // camera's punch and FOV punch, and its shake (which builds up over a long burst).
+        "aimedKick": 0.3,
+        "aimedPunch": 0.35,
+        "aimedShake": 0.12,
+        "aimedSway": 0.05,           // and of the gun's lag behind the mouse: aimed in, the gun turns with the head (at 0.3 the sight
+                                     // trailed the reticle, which stays on the aim: it felt like dragging the reticle round)
+        "muzzleFlashScale": 0.55,             // suppressed: a small flash at the can
+        "muzzleFlashSeconds": 0.05,           // it flares, shrinks and cools from white to a dull red over this (3 frames at 60)
+        "muzzleLightEnergy": 5.0,
+        "tracerEvery": 1,             // 0: no tracers
+        "tracerSpeed": 380,
+        "tracerLength": 3.0,
+        "tracerWidth": 0.022,
+        "ejectShells": true,
+        // Bullet trace: the round (at tracerSpeed) flies an arc into where the instant hit landed, and leaves a wake of
+        // disturbed air the wind carries (range.json wind). Bows grow with the square of the distance.
+        "trace": {
+          "enabled": true,
+          "arcAt100Meters": 0.45,       // how high the path bows over 100 m
+          "windBowAt100Meters": 0.08,   // how far it bows upwind over 100 m, per m/s of crosswind
+          "variation": 0.15,            // each round's arc is up to 15% higher or lower (it always arcs over into the hit)
+          "sideScatterAt100Meters": 0.06, // and strays sideways (level only) by up to this over 100 m
+          "startMeters": 2.5,
+          "lifeSeconds": 1.3,           // how long the wake lingers
+          "width": 0.1,                 // exaggerated: at 1x a true-to-life wake is a pixel or two wide
+          "widthGrowth": 0.45,          // metres of width per second as it spreads
+          "distortion": 0.03,           // how hard it bends what is behind it
+          "vapor": 0.32,                // a faint whiteness (0: pure refraction)
+          "windCarry": 0.85,            // share of the wind's speed the wake drifts at
+          "headGlow": 0.9               // how bright the burning round is (0: only the wake)
+        },
+        // The reload beyond the hands' clip (tools/hands_model; the clip's moments are pinned to the reload's stages).
+        // Its beats (the new magazine seated, the charging handle yanked, the bolt home) jolt the gun and stop it dead, no
+        // bounce; the charging handle comes back with the right hand; dropped magazines lie on the floor.
+        "reload": {
+          "meetMeters": 0.006,          // as the new magazine comes up, the gun comes down this far to meet it...
+          "seatMeters": 0.005,          // ...then the palm drives it home and the gun jumps: up this far...
+          "seatDegrees": 0,             // ...its muzzle tipping up this much (the push lands ahead of the grip)...
+          "seatRollDegrees": 5,         // ...and rolling this much back toward upright from the cant; then it swings:
+          "seatSeconds": 0.185,          // back through rest this soon (the reference: about 0.07 s),
+          "seatBounce": 0.34,           // past rest by this share of the jump, and settles (the reference rocked back 60%, settled in 0.25 s)
+          "catchShare": 0.15,            // the new magazine's top catching in the well knocks the gun this share of the seat's jump
+          // As it clicks home the head bobs down (the owner: "can the head bob down slightly when it does seat?"; the
+          // reloadHeadDip layer, the aim does not move): the view drops this far and nods down this much, comes back
+          // through rest after headDipSeconds, past it by headDipBounce of the drop, and settles.
+          "headDipMeters": 0.029,
+          "headDipDegrees": 3,
+          "headDipSeconds": 0.28,
+          "headDipBounce": 0.16,
+          "followSeconds": 0.14,        // the reload's moves are where the gun is headed (reloadFollow): it reaches each new pose in about this long...
+          "followBounce": 0.4,          // ...overshoots it by this share of the move and settles, so it never stops dead (the owner: "a lot more wiggle")
+          "returnSeconds": 0.25,        // from the seat on, it eases into each move without passing it, there within 5% after this long (the owner: the end should ease)
+          "liftSpan": 0.05,             // the gun comes up into the frame over this share of the reload...
+          "lowerAfter": 0.07,           // ...and goes back down this soon after the magazine seats, the left hand holding the seated magazine till then (the pause at the top)...
+          "lowerSpan": 0.02,            // ...over this share: down before the left hand takes the handguard again (a raised, canted gun folded its wrist)
+          "boltMeters": 0.008,          // the bolt slammed home (empty reloads): the gun jolts forward this far...
+          "boltDegrees": 1.2,           // ...its muzzle dipping this much
+          "chargeBackMeters": 0.015,    // the charging handle yanked back (empty): the gun is dragged back toward the eye this far...
+          "chargeBackDegrees": 1.5,     // ...lifting its muzzle this much
+          "lookDownDegrees": 0,         // through the reload the view dips this far to watch the work (the aim does not move);
+                                        // 0: a heads-up reload, the view stays free (the owner's ask; 12 was tried)
+          "beatSeconds": 0.14,          // how long each beat takes to come back to rest
+          "punchDegrees": 0.5,          // the view's own nudge on each beat (the aim does not move)
+          "chargeMeters": 0.07,         // how far the charging handle comes back
+          "dropSeconds": 30,            // an empty magazine lies on the floor this long
+          // The flick (magFlick): at the release the right hand throws the old magazine out (the owner: "can their right
+          // hand force the magazine out by using downward momentum to "throw" the magazine out?", then "can there be a
+          // slight twist/rotation instead of a linear throw? it is the right direction though"). Over the last
+          // flickSeconds the hand snaps the gun round its wrist by flickDegrees (muzzle up, muzzle left, top leaning
+          // left: the muzzle down swings the well down its own way out; the roll is the twist) and pushes it flickMeters
+          // down the well, faster and faster, stops it dead over flickStopSeconds and brings it back over
+          // flickBackSeconds. The magazine, let go, flies on with the well's speed and the gun's spin (the proof logs
+          // both; it was 1.75 m/s with the push alone, 3.5 cm; falling out by itself it leaves the well at 1.0).
+          "flickMeters": 0.03,
+          "flickDegrees": [-19.5, 8, -20],
+          // First the windup (the owner: "the flick of the magazine needs a little windup"): over flickWindupSeconds the
+          // hand takes the gun the other way by this share of the flick (muzzle up, back up the well), and snaps from there.
+          "flickWindup": 0,
+          "flickWindupSeconds": 0.02,
+          "flickSeconds": 0.085,
+          "flickStopSeconds": 0.002,
+          "flickBackSeconds": 0.45,
+          // The head goes with the snap (the owner: "same thing when we flick the magazine. can the head dip slightly down
+          // and to the left"; the reloadHeadDip layer, the aim does not move): out to these offsets, metres (right, up,
+          // back) and degrees (pitch up, turn left, lean left), back through rest after flickHeadSeconds, past it by
+          // flickHeadBounce, and settles.
+          "flickHeadMeters": [0.05, -0.016, 0],
+          "flickHeadDegrees": [-0.5, 2.7, 2.2],
+          "flickHeadSeconds": 0.25,
+          "flickHeadBounce": 0.15,
+          // Through the reload the gun comes up into the frame, canted toward the left hand so the well faces it and the
+          // muzzle stands up, as in the owner's reference ("can the gun be up in frame like how it was in the reference
+          // video? the reload starts low right now"): metres (right, up, back toward the eye) and degrees (muzzle up,
+          // muzzle left, top leaning left). The arms hang from the body and reach for it (view.arms). It was a heads-up
+          // reload, the gun low at the hip's height ([-0.07, 0.0, 0.03] and [8, 12, -25]), rising only for the insert.
+          "tiltMeters": [-0.085, 0.125, 0.015],
+          "tiltDegrees": [21, 13, -37.5],
+          // On an empty reload, while the right hand works the charging handle, the gun moves on top of that to show it:
+          // out and a little left, so the hand pulling back toward the face stays in sight.
+          "chargeTiltMeters": [-0.04, 0.0, -0.08],
+          "chargeTiltDegrees": [0, 0, 0],
+          // As the left hand brings the new magazine up, the gun comes up a little more on top of the tilt, the well and
+          // the magazine going in square to the eye, then sinks back once it is seated.
+          "insertTiltMeters": [-0.04, 0.03, -0.01],
+          "insertTiltDegrees": [7.5, 1.5, -11]
+        },
+        // The arms hang from the body, not from the gun: the shoulders stay where a body has them (metres from the eye:
+        // right, up, ahead (-)), the hands go where the hold or the reload puts them on the gun, and each elbow bends
+        // toward its pole (a direction: right, up, ahead (-)). When the gun moves, the arms reach for it. A hand out of
+        // the arm's reach brings its shoulder forward, as a real shoulder blade slides.
+        "arms": {
+          "leftShoulder": [-0.17, -0.22, 0.01],   // the body bladed a little: the left shoulder forward, the right back
+          "rightShoulder": [0.17, -0.22, 0.11],
+          "leftElbow": [-0.5, -1, 0.1],           // down and out to the left
+          "rightElbow": [0.8, -1, 0.2],           // out to the right and down
+          "forearmTwist": 0.8,                    // the share of the wrist's twist the forearm takes along its length (it
+                                                  // pinches the glove's cuff when the wrist takes it)
+          // How much each hand swings its elbow round so its wrist stays straight (0: the elbow hangs toward its pole and
+          // the wrist bends as it must). The left leads a little: 0.4 keeps its wrist from folding as it comes back to the
+          // handguard (it bent to 78 degrees; 58 led, the hold itself 54, was 60), its elbow no higher (fully led, it raised
+          // the elbow and laid the forearm across the screen); the right hand on the grip and the charging handle leads.
+          "leftWristLead": 0.4,
+          "rightWristLead": 0.7,
+          "maxElbowRise": 0.12                    // an elbow lifts at most this far above its shoulder (led, the right one rose 24 cm)
+        },
+        // The rifle's weight: when the left hand leaves the handguard (to fetch a magazine), the right arm alone holds
+        // it up. It sags and its muzzle drops, the arm catches it (a little past, then settling), and while one arm holds
+        // it, it wanders and trembles. The left hand back on the handguard lifts it back (the gunWeight layer).
+        "weight": {
+          "sagMeters": 0.02,
+          "sagDegrees": 4,              // the muzzle drops: the weight hangs ahead of the grip
+          "sagRollDegrees": 2,          // and it rolls a little further, its top to the right
+          "catchSeconds": 0.3,          // the arm catches it: back through where it settles after this long...
+          "catchBounce": 0.35,          // ...having swung past by this share (was 0.2: livelier, the owner wanted more wiggle)
+          "swayDegrees": 1.0,           // one-handed, the muzzle wanders this much...
+          "swayMeters": 0.003,
+          "tremorDegrees": 0.06         // ...and trembles this much
+        },
+        // How the gun takes the light (the owner: "reflect like the metal it is made from"). The finish is the
+        // receivers' and handguard's: how much it reads as metal (0 a coating, 1 bare metal) and how rough (0 a mirror,
+        // 1 chalk); the steel is the pins, barrel, bolt carrier and controls. The grain is the anodize's satin, the
+        // Cerakote's tooth and the polymer's stippling (0 none, 1 as made). The sun shades the gun with its own parts,
+        // the hands, and anything between it and the sun; the occlusion darkens its creases and slots.
+        "look": {
+          "finishMetallic": 0.91,
+          "finishRoughness": 0.14,
+          "steelMetallic": 0.84,
+          "steelRoughness": 0.31,
+          "grain": 0.25,
+          "shadows": true,
+          "shadowSoftness": 1.4,        // the blur of the sun's shadows on the gun
+          "occlusion": 2.3,
+          "fill": 0.35                  // a light that turns with the view, so the gun reads with the sun behind it (the sun is 1.15)
+        }
+      },
+      // The reload plays only the owner's recording: made sounds beside it sounded fake (the owner: "the magazine
+      // dropping sounds silly next to real sounds"). Each "" names the made sound that brings it back.
+      "sounds": {
+        "shot": "rifle_shot",
+        "dry": "dry_fire",
+        "magOut": "",                 // the release and the magazine leaving the well: "mag_out"
+        "magCatch": "mag_catch_recorded", // the new magazine's top catching in the well, the palm meeting its floor plate, and it seating:
+        "magDrive": "mag_drive_recorded", // the owner's recording where it is here (godot/sounds/local), made sounds where it is not
+        "magIn": "mag_in_recorded",
+        "bolt": "",                   // the bolt slamming home (empty reloads): "bolt_release"
+        "cycle": "",
+        "shellIn": "",
+        "shell": "",                  // the casing landing: off for now (the owner found it annoying); "shell_tink" brings it back
+        "lowAmmo": "low_ammo",
+        "raise": "swap",
+        "aimIn": "aim_in",            // aiming in: the cloth and kit as it comes up
+        "aimSeat": "aim_seat",        // the stock meeting the cheek and the shoulder (louder the farther it came)
+        "aimOut": "aim_out",
+        "magDrop": "",                // a magazine hitting the floor: "mag_clatter"
+        "charge": ""                  // the charging handle pulled back (empty reloads): "charge_pull"
+      }
+    }
+  }
+}

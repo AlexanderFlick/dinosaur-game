@@ -1,0 +1,43 @@
+{
+  "about": "Written by tools/hands_model/build_hands.py: the reload clips' moments, as fractions of each clip. The game pins magOut, magIn and bolt to the reload's stages; the new magazine is in play through held, and rides in magHand, gripped low, through guide: it catches in the well partialMeters short of seated at catch, waits there through the beat, and the fist drives it home from drive, seated at magIn. The charging handle rides in chargeHand through charge.",
+  "magHand": "hand.L",
+  "chargeHand": "hand.R",
+  "chargeMeters": 0.07,
+  "partialMeters": 0.025,
+  "clips": {
+    "ReloadTactical": {
+      "magOut": 0.2,
+      "magIn": 0.6,
+      "held": [
+        0.3,
+        0.6
+      ],
+      "guide": [
+        0.3,
+        0.6
+      ],
+      "catch": 0.5,
+      "drive": 0.53
+    },
+    "ReloadEmpty": {
+      "magOut": 0.2,
+      "magIn": 0.6,
+      "bolt": 0.84,
+      "held": [
+        0.3,
+        0.6
+      ],
+      "guide": [
+        0.3,
+        0.6
+      ],
+      "catch": 0.5,
+      "drive": 0.53,
+      "charge": [
+        0.76,
+        0.84
+      ],
+      "pull": 0.79
+    }
+  }
+}

@@ -135,6 +135,22 @@ func pick_target(origin: Vector3, dir: Vector3, reach: float, min_dot: float, in
 	return best
 
 
+## The first living animal a bullet's ray meets within `max_t` metres: {"animal", "t",
+## "part"} (part as DinoAgent.shot_test gives it), or an empty dictionary. The pack is
+## not in this list, so shots pass through your own raptors.
+func ray_hit(origin: Vector3, dir: Vector3, max_t: float) -> Dictionary:
+	var best := max_t
+	var out := {}
+	for a in agents:
+		if not is_instance_valid(a) or not a.alive:
+			continue
+		var hit := a.shot_test(origin, dir, best)
+		if hit.x >= 0.0:
+			best = hit.x
+			out = {"animal": a, "t": hit.x, "part": int(hit.y)}
+	return out
+
+
 ## Keep the player from running through large animals and their carcasses.
 func push_out(player: RaptorPlayer) -> void:
 	var p := player.global_position

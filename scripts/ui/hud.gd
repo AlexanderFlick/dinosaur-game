@@ -11,6 +11,14 @@ const HINTS := [
 	"Tab  customize      H  hide this",
 ]
 
+const HUNTER_HINTS := [
+	"WASD  move      Shift  sprint      Space  jump      Ctrl  crouch",
+	"Left mouse  fire      Right mouse  aim      R  reload",
+	"F  send the pack at what you are looking at      Q  call the pack back",
+	"The pack goes for whatever you shoot      M  change the mood",
+	"Tab  menu      H  hide this",
+]
+
 var show_hints := true
 var _toasts: Array = []
 var _vignette: ColorRect
@@ -99,8 +107,10 @@ func _draw() -> void:
 	var h := size.y
 	var c := Vector2(w, h) * 0.5
 
-	# Crosshair, pounce charge, grip.
-	draw_circle(c, 2.4, Color(1, 1, 1, 0.75))
+	# Crosshair, pounce charge, grip. (The hunter's crosshair is the rifle's own.)
+	var hunter := player is HunterPlayer
+	if not hunter:
+		draw_circle(c, 2.4, Color(1, 1, 1, 0.75))
 	if player.coil > 0.02:
 		var full := player.coil >= 0.999
 		var col := Color(1.0, 0.85, 0.45, 0.95) if full else Color(1, 1, 1, 0.7)
@@ -129,7 +139,9 @@ func _draw() -> void:
 
 	# Abilities.
 	var ay := h - 52.0
-	if Game.has_ability("rally_roar"):
+	if hunter:
+		ay -= 56.0  # the rifle's round count sits in this corner
+	elif Game.has_ability("rally_roar"):
 		var can_roar := player.roar_cd <= 0.0
 		var label := "Q  Rally Roar" if can_roar else "Q  Rally Roar  %d" % ceili(player.roar_cd)
 		_text(Vector2(w - 344.0, ay), label, 20, Color(1, 1, 1, 0.9 if can_roar else 0.45), HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
@@ -164,8 +176,9 @@ func _draw() -> void:
 		var a2 := clampf(_hint_time, 0.0, 1.0)
 		var top := h - 218.0
 		draw_rect(Rect2(c.x - 420.0, top - 30.0, 840.0, 156.0), Color(0, 0, 0, 0.35 * a2))
-		for i in HINTS.size():
-			_text(Vector2(c.x - 400.0, top + float(i) * 28.0), HINTS[i], 19, Color(1, 1, 1, 0.9 * a2), HORIZONTAL_ALIGNMENT_CENTER, 800.0)
+		var hints: Array = HUNTER_HINTS if hunter else HINTS
+		for i in hints.size():
+			_text(Vector2(c.x - 400.0, top + float(i) * 28.0), hints[i], 19, Color(1, 1, 1, 0.9 * a2), HORIZONTAL_ALIGNMENT_CENTER, 800.0)
 
 	if _dead_fade > 0.0:
 		draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.0, 0.0, _dead_fade * 0.9))

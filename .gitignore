@@ -8,3 +8,10 @@ export_presets.cfg
 /dev_bake/
 # Bought dinosaur models (see README, "Dinosaur models"). Never commit these while the repo is public.
 /local_models/
+# .NET build output (the rifle under gun/ is C#; see README "The hunter")
+bin/
+obj/
+.vs/
+*.user
+# Recordings that may not be shared (see gun/sounds/README.md): on the owner's machine only
+/gun/sounds/local/

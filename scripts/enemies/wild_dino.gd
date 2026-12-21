@@ -513,7 +513,7 @@ func _modify_damage(amount: float, attacker: Node3D, kind_of: String) -> float:
 	if frontness(attacker.global_position) > 0.55:
 		if attacker is RaptorPlayer and not _hinted and Game.hud != null:
 			_hinted = true
-			Game.hud.toast("The frill shrugs off bites from the front. Get behind it.")
+			Game.hud.toast("The frill shrugs off %s from the front. Get behind it." % ("rounds" if kind_of == "shot" else "bites"))
 		return amount * float(spec["front_armor"])
 	return amount
 

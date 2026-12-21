@@ -1,0 +1,27 @@
+{
+  // How the player moves, looks and takes damage. Speeds in m/s, angles in degrees, times in seconds.
+  "walkSpeed": 5.6,
+  "sprintSpeed": 8.6,
+  "crouchSpeed": 2.8,
+  "groundAccel": 70,
+  "groundDecel": 55,
+  "airAccel": 10,
+  "jumpSpeed": 4.8,
+  "gravity": 15,
+  "radius": 0.35,
+  "height": 1.8,
+  "eyeHeight": 1.62,
+  "crouchEyeHeight": 1.05,
+  "crouchSeconds": 0.07,
+  // Degrees the view turns per mouse count, for players who have not set their own (Esc menu). 0.022 is sensitivity 1
+  // on the Source/CS scale; 0.033 is 1.5, about 35 cm per 360 at 800 DPI (most FPS players play low).
+  "mouseDegreesPerPixel": 0.033,
+  "fovDegrees": 68,               // vertical (about 100 horizontal at 16:9)
+  "sprintFovDegrees": 4,
+  "health": 100,
+  "regenDelaySeconds": 4,
+  "regenPerSecond": 30,
+  "bobMeters": 0.012,
+  "landingDipPerSpeed": 0.012,
+  "landingDipMaxMeters": 0.09
+}

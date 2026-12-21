@@ -1,0 +1,33 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RaptorPack", "RaptorPack.csproj", "{086BBE11-DB9A-46F9-AFC1-D1231B92FA82}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "gun", "gun", "{5D6715EC-FE50-4E27-9F67-90469B0EAFE8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rules", "gun\rules\Rules.csproj", "{3A7A7D37-49C0-4829-8210-0BE0B33591A8}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{086BBE11-DB9A-46F9-AFC1-D1231B92FA82}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{086BBE11-DB9A-46F9-AFC1-D1231B92FA82}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{086BBE11-DB9A-46F9-AFC1-D1231B92FA82}.Release|Any CPU.ActiveCfg = Debug|Any CPU
+		{086BBE11-DB9A-46F9-AFC1-D1231B92FA82}.Release|Any CPU.Build.0 = Debug|Any CPU
+		{3A7A7D37-49C0-4829-8210-0BE0B33591A8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A7A7D37-49C0-4829-8210-0BE0B33591A8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A7A7D37-49C0-4829-8210-0BE0B33591A8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A7A7D37-49C0-4829-8210-0BE0B33591A8}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{3A7A7D37-49C0-4829-8210-0BE0B33591A8} = {5D6715EC-FE50-4E27-9F67-90469B0EAFE8}
+	EndGlobalSection
+EndGlobal

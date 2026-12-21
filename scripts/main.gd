@@ -6,6 +6,7 @@ extends Node3D
 ##   --seed=1337        world seed
 ##   --quality=0..3     graphics preset for this run
 ##   --autotest[=dir]   scripted smoke test (see scripts/dev/autotest.gd)
+##   --hunter, --raptor play as the hunter or as a raptor this run, whatever the setting
 
 const DEFAULT_SEED := 1337
 
@@ -23,6 +24,12 @@ var menu: GameMenu
 
 var _started := false
 var _in_menu := false
+## Whether this run's player is the hunter (the setting can change in the menu; then
+## the hunt is started again).
+var _as_hunter := false
+var _restarting := false
+## --hunter or --raptor was given: this run keeps that, whatever the menu says.
+var _mode_forced := false
 
 
 func _ready() -> void:
@@ -63,10 +70,22 @@ func _ready() -> void:
 	Game.fx = fx
 	Game.audio = audio
 
-	player = RaptorPlayer.new()
-	player.name = "Player"
-	world.add_child(player)
-	player.setup(terrain)
+	# Who you are: a raptor, or the hunter (a person with the rifle). The hunter needs
+	# the .NET edition of Godot with the game's C# built; without it you are a raptor.
+	var want_hunter := (bool(Game.settings.get("hunter", false)) or args.has("hunter")) and not args.has("raptor")
+	var hunter_problem := ""
+	if want_hunter and not HunterPlayer.available():
+		hunter_problem = "The hunter needs the .NET edition of Godot with the game's C# built. Playing as a raptor."
+		want_hunter = false
+	_mode_forced = args.has("hunter") or args.has("raptor")
+	_as_hunter = want_hunter
+	player = _make_player(want_hunter)
+	if player is HunterPlayer and (player as HunterPlayer).failed != "":
+		hunter_problem = "%s Playing as a raptor." % (player as HunterPlayer).failed
+		world.remove_child(player)
+		player.free()
+		_as_hunter = false
+		player = _make_player(false)
 	player.place(terrain.spawn_point + Vector3.UP * 0.3, _open_view_yaw(terrain.spawn_point))
 	Game.player = player
 
@@ -100,6 +119,9 @@ func _ready() -> void:
 	menu.visible = false
 	Game.settings_changed.connect(_on_settings_changed)
 	atmosphere.mood_changed.connect(func(mood_name: String) -> void: hud.toast(mood_name))
+	if hunter_problem != "":
+		push_warning(hunter_problem)
+		hud.toast(hunter_problem)
 
 	if args.has("autotest"):
 		# The test edits and saves the profile; keep it away from the real save file.
@@ -114,6 +136,16 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	_open_menu()
+
+
+func _make_player(hunter: bool) -> RaptorPlayer:
+	var p: RaptorPlayer = HunterPlayer.new() if hunter else RaptorPlayer.new()
+	p.name = "Player"
+	world.add_child(p)
+	p.setup(terrain)
+	if p is HunterPlayer:
+		(p as HunterPlayer).set_sun(atmosphere.sun)
+	return p
 
 
 static func user_args() -> Dictionary:
@@ -171,6 +203,13 @@ func _quit() -> void:
 func _on_settings_changed() -> void:
 	atmosphere.apply_quality(int(Game.settings["quality"]))
 	atmosphere.follow_setting()
+	# Raptor to hunter or back: a different body, so the hunt starts again.
+	var want_hunter := bool(Game.settings.get("hunter", false)) and HunterPlayer.available()
+	if want_hunter != _as_hunter and _in_menu and not _restarting and not _mode_forced:
+		_restarting = true
+		Game.save_data()
+		get_tree().paused = false
+		get_tree().reload_current_scene.call_deferred()
 
 
 func _unhandled_input(event: InputEvent) -> void:

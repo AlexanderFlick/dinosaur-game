@@ -1,7 +1,8 @@
 # Raptor Pack: notes for Claude
 
-A first-person velociraptor game in Godot 4 (GDScript only). The player leads a pack of
-raptors and hunts other dinosaurs. `README.md` describes the game, the controls, the
+A first-person velociraptor game in Godot 4. The player leads a pack of raptors and hunts
+other dinosaurs, as a raptor or as "the hunter", a person on foot with a rifle. The game
+is GDScript; the hunter's rifle is C#, brought over from Alex's FPS Study lab (`gun/`). `README.md` describes the game, the controls, the
 project layout and where to tune things. Read it first.
 
 ## What Alex wants
@@ -12,7 +13,8 @@ project layout and where to tune things. Read it first.
 - Grass like Ghost of Tsushima (first pass done; he has not yet said how it feels in
   motion, so ask before reworking it).
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
-  until he asks.
+  until he asks. The hunter's rifle plays its own sounds (asked 21 Dec 2026, he chose
+  "Gun sounds only"); the animals and the world stay silent.
 - Real models instead of generated ones. Poly Haven's firs, pines, young trees and
   saplings are in (see below); he liked those trees. He bought a dinosaur pack: the
   raptor and T. rex from it are in (see "Dinosaur models").
@@ -21,6 +23,10 @@ project layout and where to tune things. Read it first.
   their way while we're running". First pass done (see "The pack"); he has not yet said
   how it feels.
 - First person that feels fast. First pass done (see "Sense of speed").
+- The rifle from his FPS Study lab, and himself on foot with the raptor pack: "Could we
+  tie this into the FPS-study, bring over that gun and have me run around with a
+  velociraptor pack? That could be hella fun". First drop done (see "The hunter"). He
+  added "I also liked the enemies behaviors in that game, too": not started (see there).
 
 ## Working rules
 
@@ -33,10 +39,17 @@ project layout and where to tune things. Read it first.
   shell run `git -c safe.directory=* pull --ff-only origin main` and check that
   `git status` is clean. If his computer cannot be reached, tell him to run
   `git pull origin main`.
-- Test on Godot 4.7.2, the version he runs. Testing on older versions was dropped to
+- Test on Godot 4.7.2, the version he runs (the .NET edition: the hunter needs it). Testing on older versions was dropped to
   save time (agreed 20 Dec 2026; it last passed on 4.6.3 at commit `fc9e02f`).
 - The GitHub repo is public. Only commit assets that are CC0 or made here. Never commit
-  bought models or textures while it is public.
+  bought models or textures while it is public. One exception, his call (21 Dec 2026,
+  asked "which do you want?" for the gun, he chose "Publish the gun": its code, the
+  rifle model and the arms with their credit): the hunter's arms are CC BY 4.0, kept
+  with their `SOURCE.md` and credited in the menu's Controls tab and the README. Any
+  other CC BY asset needs his say-so and the same three things.
+- `AlexanderFlick/FPS-Study` is private. What he agreed to publish from it here is the
+  gun. Ask before bringing anything else of it into this repo (its enemies and their
+  rules included), and never copy anything from here into it (its own rule 6).
 - He is not a Godot expert. Explain results in plain words.
 - **He is the visual check** (his words: "let me be the visual check from here on
   out"). He plays on a real graphics card and says what looks off. So: run the smoke
@@ -55,6 +68,18 @@ Before every push, in order:
    After touching the dinosaurs or the pack, run it twice: as above, and with
    `--no-models` added after `--autotest` (the generated animals, which is what the
    public repo gives everyone else).
+
+3. After touching `gun/`, `hunter_player.gd`, the HUD, the menu, `main.gd` or how
+   animals take damage: build the C# (`dotnet build RaptorPack.csproj`) and run the
+   hunter's smoke test on the .NET edition of Godot 4.7.2, with and without
+   `--no-models`: `godot --headless --path . --fixed-fps 60 -- --autotest --hunter`.
+   It must print `AUTOTEST DONE` with no `SCRIPT ERROR`, no `AUTOTEST FAILED` and no
+   C# exception. Also run step 2 on the .NET edition once (it is what he plays on).
+   A warning at the very end that a dozen ObjectDB instances leaked is the rifle's
+   sounds still playing when the run quits (`--verbose` lists them as
+   `AudioStreamPlaybackWAV`); it comes and goes and is not a fault.
+   The plain edition must still pass step 2: it is what the public repo gives anyone
+   without .NET, and there the hunter is simply not offered.
 
 That is all, by default: Alex does the looking (see Working rules). The tools below are
 for when a change cannot be made at all without seeing it (fitting a new model, baking
@@ -76,6 +101,46 @@ frame, which is why the full sheets cost 3 to 8 minutes each:
   `godot --path . --rendering-driver vulkan --resolution 960x540 --fixed-fps 6 -- --autotest=/tmp/shots --quality=2`
 
 The smoke test writes its save to `user://autotest_profile.json`, never the real one.
+
+## The hunter
+
+`scripts/player/hunter_player.gd` (extends `RaptorPlayer`, so the pack, wildlife and HUD
+need no changes) carries the rifle in `gun/`. `gun/README.md` says what came from the
+lab (commit `4f3e4f6`), what stayed there and which files were changed; README "The
+hunter" says how it plays and where to tune it. Read both before touching it.
+
+- The gun's nodes reach each other through `Main.I` (`gun/src/Boot/Main.cs`), as in the
+  lab; here that class is the host between them and the game. GDScript calls its public
+  methods by their C# names (`gun.SetBody(...)`); it calls `gun_ray`, `gun_hit`,
+  `gun_splash`, `gun_fired` and `gun_toast` on the hunter. The aim belongs to the gun
+  (the mouse turns it there, with recoil); the hunter reads it back every frame, so set
+  it with `HunterPlayer.aim_at()`, not `look_yaw`.
+- `HunterPlayer.available()` is false on the plain edition and when the C# is not built,
+  and `main.gd` then makes a raptor and says why. Keep every use of the gun behind it.
+- Building here: a session cannot reach nuget.org. The .NET edition's download holds the
+  three packages the project needs (`GodotSharp/Tools/nupkgs`); point a `NuGet.Config`
+  with only that folder as a source at the build (`dotnet build --configfile`). The
+  .NET edition is `Godot_v4.7.2-stable_mono_linux_x86_64.zip` from the
+  `godotengine/godot-builds` releases on GitHub, and needs `DOTNET_ROOT` set.
+- His desktop launcher (`tools/launcher/Raptor Pack.cmd`, a copy of what is on his
+  Desktop) runs `tools/build_gun.ps1` before it starts the game. PowerShell cannot be
+  run in a session, so that script and the launcher's new step were written without
+  being run: the step is wrapped so that nothing in it can stop the game starting.
+  Keep launcher changes that small, and ask him what the window said.
+- Pictures with the rifle in view are very slow on the software renderer (its own
+  viewport with 4x MSAA and occlusion): the 18-second hunter run took over seven
+  minutes for four pictures. Take only the picture that is needed.
+- Hit shapes (`DinoAgent.shot_test`) are the body plan in its standing pose plus the
+  head where the skeleton has it. Nobody has checked them against the bought models in
+  motion: ask Alex whether shots that look like hits count, on legs and tails above all.
+- Not done, and not to be started unasked: the lab's enemy behaviours on the dinosaurs
+  (he wants them; that code is not published yet, so ask first, then bring
+  `rules/Enemies` over); a body and shadow for the hunter; his own reload recording
+  (it may not be shared: it would go in `gun/sounds/local/` on his PC, from the lab's
+  `godot/sounds/local/`); friendly fire; the lab's camera lens; more guns.
+- Nobody has played it. Judged from four stills and the scripted run: how it feels to
+  move and shoot, whether the rifle's numbers suit animals this big (a Tyrannosaurus
+  takes over a hundred rounds), and the pack around someone this slow.
 
 ## GDScript traps met so far
 

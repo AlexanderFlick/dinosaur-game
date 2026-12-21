@@ -144,6 +144,101 @@ func gap_to(p: Vector3) -> float:
 	return Vector2(p.x - c.x, p.z - c.z).length() - radius
 
 
+## Where a bullet's ray (from `o` along the unit vector `d`, out to `max_t` metres) first
+## meets this animal: Vector2(distance, part), or Vector2(-1, 0) for a miss. Parts are 0
+## body, 1 head, 2 limb (legs and tail), the order of the gun's own HitPart.
+##
+## The melee capsule above is too coarse to shoot at, so this tests the body plan itself:
+## a chain of capsules down the spine, the legs, and the head where the skeleton has it
+## this frame (so a lowered or turned head is where it looks). The spine and legs are in
+## their standing pose: a stride or a crouch moves the real legs a little off these.
+func shot_test(o: Vector3, d: Vector3, max_t: float) -> Vector2:
+	var miss := Vector2(-1.0, 0.0)
+	if body == null:
+		return miss
+	# Cheap reject: a ball round the whole animal.
+	var seg: Array = spec["seg"]
+	var reach := maxf(absf(float(seg[0])), absf(float(seg[1]))) * size * 1.5 + float(spec["height"]) * size
+	var to_c := centre() - o
+	var along := to_c.dot(d)
+	if along < -reach or along > max_t + reach or to_c.length_squared() - along * along > reach * reach:
+		return miss
+	var xf := body.global_transform
+	var best := max_t
+	var part := -1
+	# The spine, tail tip to the back of the skull.
+	var keys: Array = spec["spine"]
+	var hips := 0
+	for i in keys.size():
+		if String(keys[i][5]) == "hips":
+			hips = i
+	for i in keys.size() - 1:
+		var k0: Array = keys[i]
+		var k1: Array = keys[i + 1]
+		var r0 := maxf(float(k0[2]), (float(k0[3]) + float(k0[4])) * 0.5)
+		var r1 := maxf(float(k1[2]), (float(k1[3]) + float(k1[4])) * 0.5)
+		var t := _ray_capsule(o, d, xf * Vector3(0.0, float(k0[1]), -float(k0[0])), xf * Vector3(0.0, float(k1[1]), -float(k1[0])), maxf((r0 + r1) * 0.5, 0.03) * size, best)
+		if t >= 0.0:
+			best = t
+			part = 2 if i + 1 < hips else 0
+	# The legs (and a quadruped's front legs).
+	for limb_name: String in ["leg", "arm"]:
+		if not spec.has(limb_name):
+			continue
+		var limb: Dictionary = spec[limb_name]
+		if limb_name == "arm" and not bool(limb.get("is_leg", false)):
+			continue
+		var joints: Array = [limb["hip"], limb["knee"], limb["ankle"], limb["toe"]] if limb_name == "leg" else [limb["shoulder"], limb["elbow"], limb["wrist"], limb["hand"]]
+		var radii: Array = limb["r"]
+		for side: float in [-1.0, 1.0]:
+			for j in 3:
+				var t2 := _ray_capsule(o, d, xf * Species.pos(joints[j], side), xf * Species.pos(joints[j + 1], side), maxf(float(radii[j]), 0.03) * size, best)
+				if t2 >= 0.0:
+					best = t2
+					part = 2
+	# The head, from the joint at the back of the skull forward along the snout.
+	var head: Dictionary = spec["head"]
+	var last: Array = keys[keys.size() - 1]
+	var joint := xf * Vector3(0.0, float(last[1]), -float(last[0]))
+	if body.skeleton != null and body.bone.has("head") and int(body.bone["head"]) >= 0:
+		joint = body.skeleton.global_transform * body.skeleton.get_bone_global_pose(int(body.bone["head"])).origin
+	var snout := joint + forward() * (float(head["len"]) * size * 0.85)
+	var head_r := maxf(float(head["w"]), float(head["h"]) + float(head["jaw"]) * 0.5) * size * 1.15
+	var t3 := _ray_capsule(o, d, joint, snout, head_r, best)
+	if t3 >= 0.0:
+		best = t3
+		part = 1
+	return Vector2(best, float(part)) if part >= 0 else miss
+
+
+## Distance along a ray (unit `d`) to a capsule from `a` to `b` of radius `r`, or -1 when
+## it misses or the hit is beyond `max_t`. It finds where the ray passes closest to the
+## capsule's axis and steps back to the surface, which is exact enough at these sizes.
+static func _ray_capsule(o: Vector3, d: Vector3, a: Vector3, b: Vector3, r: float, max_t: float) -> float:
+	var ab := b - a
+	var ao := o - a
+	var ab_len2 := ab.length_squared()
+	var t := 0.0
+	var s := 0.0
+	if ab_len2 < 0.000001:
+		t = maxf(-ao.dot(d), 0.0)
+	else:
+		var dab := d.dot(ab)
+		var denom := ab_len2 - dab * dab
+		if denom > 0.000001:
+			s = clampf((ao.dot(ab) - ao.dot(d) * dab) / denom, 0.0, 1.0)
+		else:
+			s = clampf(ao.dot(ab) / ab_len2, 0.0, 1.0)
+		t = maxf((a + ab * s - o).dot(d), 0.0)
+		s = clampf((o + d * t - a).dot(ab) / ab_len2, 0.0, 1.0)
+		t = maxf((a + ab * s - o).dot(d), 0.0)
+	var gap2 := (o + d * t).distance_squared_to(a + ab * s)
+	if gap2 > r * r:
+		return -1.0
+	var hit := maxf(t - sqrt(r * r - gap2), 0.0)
+	return hit if hit <= max_t else -1.0
+
+
 ## -1 = directly behind the head, +1 = straight in front of the snout.
 func frontness(p: Vector3) -> float:
 	var d := p - global_position

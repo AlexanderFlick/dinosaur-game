@@ -1,0 +1,124 @@
+{
+  // The feedback a shot, a hit and a kill are made of. Switch a layer off to feel what it was adding
+  // (L in game strips them all at once and brings them back).
+  "layers": {
+    "muzzleFlash": true,
+    "muzzleLight": true,
+    "tracers": true,
+    "trace": true,              // bullet trace (weapons.json view.trace); off: the plain straight tracer
+
+    "impacts": true,
+    "decals": true,
+    "shells": true,
+    "gunKick": true,
+    "gunSway": true,            // the gun lags the mouse, and breathes
+    "aimArc": true,             // aiming in, the gun arcs, cants and dips on its way to the eye (off: it slides straight)
+    "aimSeat": true,            // reaching the eye, it seats into the shoulder and springs back
+    "cameraPunch": true,
+    "shake": true,
+    "fovPunch": true,
+    "hitMarkers": true,
+    "hitSounds": true,
+    "killSounds": true,
+    "enemyFlash": true,
+    "enemyFlinch": true,
+    "deathChunks": true,        // with ragdolls off: the enemy breaks into boxes of its colours (feel.kill)
+    "ragdolls": true,           // a kill leaves a body that falls, is thrown by the shot, and can be shot again (feel.ragdoll)
+    "bodyThuds": true,          // a falling body thuds where it lands and raises dust
+    "mechSounds": true,
+    "lowAmmoTick": true,
+    "aimSounds": false,         // aiming in and out: cloth, and the stock meeting the cheek (off: the owner did not like them)
+    "reloadBeats": true,        // the reload's beats: the new magazine seated and the bolt slamming home jolt the gun (weapons.json view.reload)
+    "reloadFollow": true,       // the gun follows its reload moves through a spring: it overshoots each pose a little and settles (view.reload.follow*)
+    "magFlick": true,           // at the release the right hand snaps the gun round its wrist and stops it: the old magazine flies out, tumbling (view.reload.flick*; off: it falls out)
+    "droppedMags": true,        // a reload drops the old magazine to the floor, where it lies a while (silent: weapons.json sounds.magDrop)
+    "gunWeight": true,          // held by the right arm alone (the left hand fetching a magazine), the gun sags, wanders and trembles (weapons.json view.weight)
+    "reloadHeadDip": true,      // the new magazine seated, the head bobs down and back (weapons.json view.reload.headDip*; the aim does not move)
+    "reloadLook": true,        // reloading a magazine, the view dips to watch the work (weapons.json view.reload.lookDownDegrees; the aim does not move)
+    "barks": true,
+    "telegraphs": true,
+    "damageVignette": true,
+    // the camera lens (the lens block below): the glass over the world and the gun, the shutter's smear on the world
+    "lensDistortion": true,
+    "lensSoftness": true,
+    "lensFringe": true,
+    "lensVignette": true,
+    "lensGrain": true,
+    "motionBlur": true
+  },
+  // Camera shake is trauma squared: events add trauma (0 to 1), it drains at decayPerSecond.
+  "shake": { "maxPitchDegrees": 2.5, "maxYawDegrees": 2.0, "maxRollDegrees": 3.0, "frequency": 22, "decayPerSecond": 1.6 },
+  "punch": { "stiffness": 180, "damping": 18 },
+  // The default crosshair (each player edits their own in the Esc menu). HUD pixels at the 1600 x 900 base.
+  // shape: cross, crossDot, t, circle or dot. gap: where the arms start; showsSpread: they move out to the spread cone.
+  "crosshair": { "shape": "cross", "length": 9, "thickness": 2, "gap": 4, "color": "#FFFFFF", "opacity": 0.9,
+                 "outline": true, "centerDot": false, "showsSpread": true },
+  "hitMarker": { "seconds": 0.22, "killSeconds": 0.4, "size": 11 },
+  "damage": { "vignetteSeconds": 0.6, "punchDegrees": 2.5, "shakeTrauma": 0.3 },
+  "kill": { "chunks": 8, "chunkSeconds": 3.5, "chunkSpeed": 5 },
+  // The body a kill leaves (the ragdolls layer): every piece of the enemy becomes a rigid body, joined to the next as a
+  // body is, starting from the pose and the motion it died in. The killing shot pushes as hard as it takes to throw a
+  // body of mass 1 (kgPerMass kg) at killPush m/s, whatever it hits: a light Skitter flies, a heavy Brute barely rocks
+  // and falls under its own weight. snap of the push goes into the part it hit, where it hit (it snaps ahead of the
+  // body), the rest into the trunk; a head shot pushes headKick times as hard; lift tips it up. It falls gravityScale
+  // times as hard as real, thuds when it lands (bodyThuds; a heavy piece landing hard raises dust), lies lifeSeconds and
+  // sinks into the floor over sinkSeconds; maxBodies at most, the oldest goes first. A shot into a body already down
+  // pushes it as a killing shot does, at shotPush. The joints: a head, an arm and a leg swing [forward, back] degrees
+  // from where they hang at the neck, shoulder and hip (sideways the average), a Skitter's legs legDegrees every way;
+  // any of them twists twistDegrees; an elbow and a knee fold elbowDegrees and kneeDegrees from straight and open only
+  // to straight.
+  "ragdoll": {
+    "kgPerMass": 75, "killPush": 2, "snap": 0.4, "headKick": 1.25, "lift": 0.15, "shotPush": 2.5,
+    "gravityScale": 1.6, "linearDamp": 0.1, "angularDamp": 1.5,
+    "neck": [40, 30], "shoulder": [150, 40], "hip": [120, 20], "legDegrees": 75, "twistDegrees": 25,
+    "elbowDegrees": 145, "kneeDegrees": 155,
+    "thudSpeed": 1.5, "lifeSeconds": 30, "sinkSeconds": 2, "maxBodies": 12,
+    "dust": { "count": 6, "speedMetersPerSecond": [0.8, 2.2], "spreadDegrees": 8, "startMeters": 0.15,
+              "endMeters": [0.5, 0.9], "seconds": [0.9, 1.6], "opacity": 0.4 }
+  },
+  // A bullet hitting the Range (concrete). A jet of dust is thrown out of the hole, leaning from straight out of the
+  // surface toward the bullet's mirror path (ricochet: 0 straight out); more rolls out low along the surface; chips fly
+  // ballistic and bounce; some hits spark. The air stops dust at once (dustDrag), then it hangs, swirls, drifts with the
+  // wind (range.json) and settles, billowing out and thinning from its edges. All of it is the impacts layer.
+  "impact": {
+    "waitForRound": true,           // the dust, hole and sound come when the visible round gets there (tracerSpeed)
+    "soundMetersPerSecond": 343,    // then the hit's sound takes this long per metre to reach you (0: at once)
+    "dustColor": "#ADA9A1",         // pulverised concrete: paler than the floor it came off
+    "ricochet": 1.6,
+    "dustDrag": 7,                  // per second: thrown at 9 m/s, a puff travels about 1.3 m
+    "dustSettle": 0.06,             // m/s down once it hangs
+    "windCarry": 0.45,              // near the floor the wind is slower than at head height
+    "turbulence": 0.2,
+    "smearSeconds": 0.022,          // fast motes are drawn smeared over this long, as a camera's shutter would
+    // Each puff: [min, max] speed and size (the fastest are the smallest), [min, max] seconds it hangs, its opacity.
+    // More oomph since 2026-12-01 (the owner's ask): denser, faster and bigger, with more debris and sparks.
+    "jet":   { "count": 14, "speedMetersPerSecond": [3, 12], "spreadDegrees": 22, "startMeters": 0.07,
+               "endMeters": [0.45, 0.9], "seconds": [1.0, 2.0], "opacity": 0.7 },
+    // the first instant: a fan of fine dust, fast and gone in a moment (drawn as streaks)
+    "spray": { "count": 20, "speedMetersPerSecond": [8, 22], "spreadDegrees": 30, "startMeters": 0.015,
+               "endMeters": [0.06, 0.16], "seconds": [0.2, 0.45], "opacity": 0.6 },
+    // spreadDegrees here: how far above the surface the low dust may rise
+    "base":  { "count": 6, "speedMetersPerSecond": [0.4, 2.0], "spreadDegrees": 20, "startMeters": 0.12,
+               "endMeters": [0.6, 1.1], "seconds": [1.6, 2.8], "opacity": 0.6 },
+    "slam": { "count": 12, "speedMetersPerSecond": [2, 4.5], "spreadDegrees": 10, "startMeters": 0.3,
+              "endMeters": [1.0, 1.6], "seconds": [1.4, 2.4], "opacity": 0.6 },
+    "chips": { "count": 14, "speedMetersPerSecond": [4, 18], "spreadDegrees": 30, "sizeMeters": [0.005, 0.016],
+               "seconds": 1.3, "bounce": 0.3, "drag": 0.4, "color": "#6E6A64" },
+    // A share of hits spark (the jacket or a steel core striking stone): a flash, and a few skipping off the ricochet.
+    "sparks": { "chance": 0.4, "count": 5, "speedMetersPerSecond": [12, 30], "spreadDegrees": 15, "seconds": 0.12,
+                "widthMeters": 0.01, "flashMeters": 0.14, "color": "#FFB45A", "glow": 8 }
+  },
+  // The main view through a camera's glass and shutter: the look of the "hyper real" bodycam games. The middle never
+  // moves, so the crosshair stays on the aim; the HUD stays clean. Pixels are at the 1600 x 900 base.
+  // 2026-12-01: the owner liked the slider at 170%, so that is the tuned look now (each value 1.7 times the first tuning).
+  "lens": {
+    "distortion": 0.2,              // the barrel: the edges squeezed, the middle a little magnified (bodycams: 0.3 and up)
+    "softness": 4.25,               // pixels of blur at the corners: sharp in the middle, soft at the edges
+    "softStart": 0.4,               // where the softness begins (0 the middle, 1 the corners)
+    "fringe": 2.55,                 // pixels red and blue part at the corners
+    "vignette": 0.51,               // how much darker the corners are
+    "shutter": 0.85,                // share of a frame the shutter is open (0.5: a film camera's 180 degrees)
+    "motionBlurMaxPixels": 68,      // the longest smear a fast turn draws
+    "grain": 0.0425                 // the sensor's noise, more in the shadows
+  }
+}

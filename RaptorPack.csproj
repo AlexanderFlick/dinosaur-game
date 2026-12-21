@@ -1,0 +1,17 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!--
+    The game's C#: the rifle brought over from the FPS Study lab (gun/). Everything else in the game is GDScript, and
+    the raptor game runs without this project being built; only the hunter needs it. gun/rules is its own project
+    (plain C#, no Godot), as it is in the lab, so its files are kept out of this one.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>RaptorPack</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="gun/rules/**" />
+    <ProjectReference Include="gun/rules/Rules.csproj" />
+  </ItemGroup>
+</Project>

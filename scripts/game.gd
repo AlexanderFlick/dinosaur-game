@@ -99,6 +99,9 @@ static func default_settings() -> Dictionary:
 		"speed_feel": 1.0,
 		# -1 drifts through the moods; 0 and up holds one (see Atmosphere.MOODS).
 		"mood": -1,
+		# Play as the hunter (a person with a rifle leading the pack) instead of a raptor.
+		# Needs the .NET edition of Godot; see HunterPlayer.available().
+		"hunter": false,
 	}
 
 
