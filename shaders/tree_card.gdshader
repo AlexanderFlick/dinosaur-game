@@ -24,7 +24,8 @@ void vertex() {
 	// Sideways for whoever is looking: the camera, or the sun when shadows are drawn.
 	vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
 	vec3 wp = origin + right * (VERTEX.x * scale) + vec3(0.0, VERTEX.y * scale, 0.0);
-	// The same bend as the full tree (its boughs are too small to see from here).
+	// The same slight sway of the trunk as the full tree (its boughs, where most of the
+	// wind shows, are too small to see from here).
 	vec2 bend = trunk_bend(origin, VERTEX.y) * scale;
 	wp += vec3(wind_dir.x, 0.0, wind_dir.y) * bend.x + vec3(-wind_dir.y, 0.0, wind_dir.x) * bend.y;
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;

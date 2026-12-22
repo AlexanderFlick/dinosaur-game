@@ -140,11 +140,12 @@ As the hunter (menu, Settings, "Play as"):
   across the wind and quivers while a gust has hold of it. Patches grow taller or drier
   than others, and it parts around the player. Storm light lays it almost flat.
 - **Wind in the trees**: the gust that crosses the field is the same one in the trees
-  when it reaches them. A fir or pine leans with it and rocks slowly about that lean,
-  its boughs ride up and down and are pressed downwind (more the further out from the
-  trunk, each in its own time), and its foliage shivers. Saplings go over with each
-  gust and nod; fern, tree-fern and cycad fronds toss from their tips while their feet
-  stay put. Far trees drawn as cards bend the same way as the full tree.
+  when it reaches them, and it shows where it does in a real tree: in the boughs and
+  the foliage. A trunk is stiff. Only the top of a tall fir or pine sways, slowly and
+  by a hand's breadth or two. Each bough bobs and swings in its own time, more towards
+  its tip and more while a gust is on the tree, and the twigs and needles shimmer.
+  Saplings nod a little and shiver; fern, tree-fern and cycad fronds toss from their
+  tips while their feet stay put.
 - **Detail by distance**: nothing is drawn in full unless it is near the player and in
   view. See [What gets drawn](#what-gets-drawn).
 - **Sky and mood lighting**: five moods (Golden hour, Ember dusk, Moonlit, Misty dawn,
@@ -272,9 +273,9 @@ tools/launcher/             the Windows desktop launcher
   `shaders/terrain.gdshader`.
 - **Wind**: `shaders/wind_field.gdshaderinc` is the wind itself, shared by everything
   that grows: `wind_layers()` is where the gusts are and how fast they drift,
-  `wind_force()` what each mood's wind amounts to, and `trunk_bend()` how far a whole
-  tree leans and rocks. `shaders/tree_wind.gdshaderinc` has the boughs (`ride`, and the
-  press downwind) and the foliage's flutter; the sapling's nod is in
+  `wind_force()` what each mood's wind amounts to, and `trunk_bend()` the slight sway of
+  a trunk's top. `shaders/tree_wind.gdshaderinc` has the boughs (`bob`, the swing round
+  the trunk, the give before a gust) and the foliage's flutter; the sapling's nod is in
   `shaders/tree_cross.gdshader`; how much fronds toss is the wind number given to
   `_frond_material()` in `scripts/world/vegetation.gd`. Each mood's wind strength is
   `wind` in `MOODS` (`scripts/world/atmosphere.gd`).

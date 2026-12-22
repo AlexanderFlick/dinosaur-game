@@ -118,8 +118,8 @@ void vertex() {
 		float mine = own + origin.x * 0.71 + origin.z * 0.93 + atan(VERTEX.z, VERTEX.x) * 2.0;
 		vec2 toss = vec2(sin(TIME * 2.3 + mine), cos(TIME * 1.7 + mine * 1.3));
 		float press = wind_strength * force * tip * keep;
-		wp.xz += (wind * 0.5 + toss * 0.5) * press * (0.4 + 1.1 * field) + wind_dir * press * (0.3 + 1.9 * field);
-		wp.y -= press * (0.1 + 0.6 * field) + sin(TIME * 2.9 + mine) * press * 0.35;
+		wp.xz += (wind * 0.5 + toss * 0.5) * press * (0.4 + 1.1 * field) + wind_dir * press * (0.15 + 0.7 * field);
+		wp.y -= press * (0.05 + 0.3 * field) + sin(TIME * 2.9 + mine) * press * (0.2 + 0.3 * field);
 	}
 	if (bend_radius > 0.0) {
 		// The plants part around the player. Running hard pushes a wider, flatter hollow.

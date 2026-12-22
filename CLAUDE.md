@@ -23,8 +23,14 @@ project layout and where to tune things. Read it first.
   everything now, `shaders/wind_field.gdshaderinc`: every material that includes it
   must be given `wind_tex` (`TreeModels.wind_texture()`), or it reads as a gust that
   never lets up. Trees are stilled when `wind_gust` is 0, which is how the card bake
-  keeps them upright. Nobody has seen the trees move except as frames compared by
-  number: ask whether they move too much or too little, in a storm above all.
+  keeps them upright. His verdict on the first tree wind: "It looks a little weird,
+  like trees are bending like they're grass stalks. that's not how trees would
+  behave". It leaned the whole trunk over with each gust, up to a metre at the top,
+  as the grass does. Now the trunk is stiff (`trunk_bend`: the top of a 20 m tree
+  sways under 20 cm, nothing leans with the gust) and the wind is in the boughs and
+  foliage (`tree_sway`). Do not put a gust-following lean back on anything woody,
+  saplings included. Checked by tracking the trunk's pixels through a clip (they do
+  not move) and sent as a clip; ask whether the boughs now move enough.
 - Sound is switched off for now (`SOUND_ENABLED` in `scripts/game.gd`). Leave it off
   until he asks. Two things are heard: the hunter's rifle (asked 21 Dec 2026, he chose
   "Gun sounds only") and, since he said yes to "sound for the pack only", the raptor

@@ -32,17 +32,19 @@ float wind_force() {
 	return min(0.3 + 0.8 * wind_gust, 2.4) * step(0.001, wind_gust);
 }
 
-// How far a whole tree standing at `origin` is bent over at `y` metres up its trunk, in
-// metres: x along the wind, y across it. It leans with the gust and rocks about that
-// lean in its own slow time. The full tree and its distant card both use this, so a
-// tree does not jump when one is swapped for the other.
+// How far the trunk of a tree standing at `origin` gives at `y` metres up it, in metres:
+// x along the wind, y across it. A trunk is stiff. It does not lean over with a gust as
+// a grass blade does: only its upper part moves, by a hand's breadth or two at the top
+// of a tall tree, swaying slowly about upright, a little more when a gust is on it. The
+// full tree and its distant card both use this, so a tree does not jump when one is
+// swapped for the other.
 vec2 trunk_bend(vec3 origin, float y) {
 	float phase = origin.x * 0.37 + origin.z * 0.23;
 	float gust = wind_at(origin.xz);
-	float h = pow(clamp(y / 20.0, 0.0, 1.3), 1.6);
-	float rock = sin(TIME * 1.15 + phase) * 0.6 + sin(TIME * 0.71 + phase * 1.7) * 0.4;
-	float along = 0.2 + 0.8 * gust + rock * (0.2 + 0.3 * gust);
-	float across = sin(TIME * 0.87 + phase * 2.3) * (0.12 + 0.2 * gust);
-	// (A storm is not allowed to bend a tree as far as it flattens grass.)
-	return vec2(along, across) * (h * 1.0 * min(wind_force(), 1.8));
+	float h = clamp(y / 20.0, 0.0, 1.3);
+	float rock = sin(TIME * 0.9 + phase) * 0.6 + sin(TIME * 0.57 + phase * 1.7) * 0.4;
+	float along = 0.25 * gust + rock * (0.35 + 0.65 * gust);
+	float across = sin(TIME * 0.73 + phase * 2.3) * (0.25 + 0.35 * gust);
+	// (A storm is not allowed to throw a tree about as it flattens grass.)
+	return vec2(along, across) * (h * h * h * 0.14 * min(wind_force(), 1.8));
 }

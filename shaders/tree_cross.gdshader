@@ -18,13 +18,14 @@ void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float phase = origin.x * 0.61 + origin.z * 0.43;
 	vec3 local_wind = normalize(vec3(wind_dir.x, 0.0, wind_dir.y) * mat3(MODEL_MATRIX));
-	// A sapling is whippy: it goes over with each gust, nods about that, and shivers.
+	// A sapling is a small tree, not a grass stalk: its stem is woody. Its top nods a
+	// little, more in a gust, and its needles shiver.
 	float h = max(VERTEX.y, 0.0);
-	float force = wind_force();
+	float force = min(wind_force(), 1.8);
 	float gust = wind_at(origin.xz);
 	float nod = sin(TIME * 2.1 + phase) * 0.6 + sin(TIME * 3.3 + phase * 1.7) * 0.4;
-	VERTEX += local_wind * (h * h * 0.16 * force * (0.2 + 0.8 * gust + nod * (0.25 + 0.3 * gust)));
-	VERTEX.xz += vec2(sin(TIME * 4.6 + phase), cos(TIME * 3.9 + phase)) * (0.02 * h * force * (0.4 + 0.6 * gust));
+	VERTEX += local_wind * (h * h * 0.045 * force * (0.3 * gust + nod * (0.35 + 0.65 * gust)));
+	VERTEX.xz += vec2(sin(TIME * 5.6 + phase), cos(TIME * 4.9 + phase)) * (0.014 * h * force * (0.4 + 0.6 * gust));
 	// Shade as one rounded little tree rather than two flat cards.
 	NORMAL = normalize(vec3(VERTEX.x * 1.4, 0.55, VERTEX.z * 1.4));
 	UV = vec2((floor(INSTANCE_CUSTOM.r + 0.5) + UV.x) / grid.x, (UV2.x + UV.y) / grid.y);

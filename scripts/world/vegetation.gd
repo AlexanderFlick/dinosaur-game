@@ -255,7 +255,7 @@ func _build_ground_cover(quality: int) -> void:
 	var fern_cell := 150.0 / 7.0
 	var fern_cells := 7
 	var fern_reach := fern_cell * fern_cells * 0.5 - fern_cell * 0.5
-	fern_mat = _frond_material(Color(0.03, 0.08, 0.02), Color(0.22, 0.38, 0.09), 15.0, 0.11, 0.9)
+	fern_mat = _frond_material(Color(0.03, 0.08, 0.02), Color(0.22, 0.38, 0.09), 15.0, 0.09, 0.9)
 	fern_mat.set_shader_parameter("bend_radius", 1.3)
 	fern_mat.set_shader_parameter("up_normal", 0.35)
 	_cover(fern_mat, 2.0, fern_reach - 12.0, fern_reach)
@@ -643,8 +643,8 @@ func _stand(x: float, z: float) -> float:
 
 
 func _build_trees() -> void:
-	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.24, 5.0)
-	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.09, 2.0)
+	var treefern_mat := _frond_material(Color(0.03, 0.09, 0.02), Color(0.20, 0.36, 0.08), 20.0, 0.14, 5.0)
+	var cycad_mat := _frond_material(Color(0.04, 0.08, 0.02), Color(0.26, 0.34, 0.10), 30.0, 0.05, 2.0)
 	# The scanned trees come first, in TreeModels' order (which is also their place on
 	# the sheet of cards). Two generated plants follow, each with a full and a distant
 	# level; "ends" is where a chunk steps down to the next.
