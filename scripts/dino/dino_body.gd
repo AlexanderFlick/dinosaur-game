@@ -72,32 +72,36 @@ const KICK_UP := 0.34
 ## How much further the hips rise than in the clip (0 = as animated, 2 = three times
 ## as far), and how much of that they also sink at the bottom of a stride: less, because
 ## that is when a foot is on the ground and would go through it.
-const BOUND := 2.0
+const BOUND := 1.3
 const BOUND_SINK := 0.35
 ## How much of that rise and fall the neck takes out, so that the head runs level
 ## (radians per metre at the model's own size: about one over the neck's length).
 const HEAD_STEADY := 3.2
 ## How far the hips twist and rock with the legs (radians per radian the thighs are apart).
-const HIP_TWIST := 0.1
-const HIP_ROCK := 0.085
-## How far the body tips forward over the hips at a sprint (radians): the hips ride
-## high, the back runs down from them to a low chest and head, and the tail carries the
-## same line on behind them. TAIL_CARRY is how much of that tip the tail's root is
-## raised by (1 = the tail lies along the line of the back), HEAD_LEVEL how much of it
-## the head turns back up.
-const SPRINT_TIP := 0.3
-const TAIL_CARRY := 0.7
-const HEAD_LEVEL := 0.4
+const HIP_TWIST := 0.06
+const HIP_ROCK := 0.05
+## How far the body tips forward over the hips at a sprint (radians). A little: the
+## body is carried like a running bird's, close to level, with the hips its high point
+## and the tail carrying the line of the back on behind them. TAIL_CARRY is how much of
+## that tip the tail's root is raised by.
+const SPRINT_TIP := 0.12
+const TAIL_CARRY := 0.5
+## How far the neck is raised out of the run clip's low reach (radians, shared between
+## its two joints), so that it rises in a curve to a head held above the back, and where
+## the snout points whatever the body does under it (radians above level): a running
+## bird's head stays put while its body works.
+const NECK_UP := 0.8
+const SNOUT_LEVEL := -0.03
 ## How much straighter the legs are than in the run clip, which runs in a crouch: this
 ## is what puts the hips up high (0 = as the clip has them).
-const SPRINT_TALL := 0.5
+const SPRINT_TALL := 0.7
 ## The tail, root to tip. At a sprint it curls up a little towards the tip
 ## (TAIL_LIFT, radians at each joint), swings from side to side with the hips
 ## (TAIL_SWING, radians each way at each joint) and flicks up and down with their rise
 ## and fall (TAIL_FLICK). Each joint does what the hips did a little earlier (TAIL_LAG,
 ## as a share of one stride), so the swing travels down the tail and the tip whips: the
 ## bigger the last lag, the more of a wave it is.
-const TAIL_LIFT := [0.0, 0.0, 0.01, 0.015, 0.02, 0.03, 0.04]
+const TAIL_LIFT := [0.0, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01]
 const TAIL_SWING := [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08]
 const TAIL_FLICK := [0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.045]
 const TAIL_LAG := [0.0, 0.05, 0.11, 0.18, 0.26, 0.34, 0.42]
@@ -105,9 +109,6 @@ const TAIL_LAG := [0.0, 0.05, 0.11, 0.18, 0.26, 0.34, 0.42]
 ## and how fast each joint follows the one before (per second).
 const TAIL_TURN := 0.03
 const TAIL_FOLLOW := [26.0, 20.0, 15.0, 11.5, 9.0, 7.5, 6.5]
-## How far the neck reaches forward and down (below 0 it is held up instead, against
-## the tip of the body, so that the head does not run along the ground).
-const SPRINT_REACH := -0.12
 ## How fast the line of the body eases into and out of the sprint (per second). A leap
 ## or a bite ends the sprint at once, and the body should not snap upright.
 const SPRINT_EASE := 9.0
@@ -157,6 +158,7 @@ var _idle_left := 0.0
 var _cadence := 1.0
 var _jaw_open: Array = []
 var _fp_align := Basis.IDENTITY
+var _snout_local := Vector3.BACK
 var _fp_anchor := Vector3.ZERO
 # Resting on a model: the pose it is in (as anim_rest), and the clip taking it there.
 var _rest_pose := 0
@@ -933,6 +935,8 @@ func _build_model(shadow_only: bool) -> void:
 	# ahead, and where on the head its eyes are.
 	var head_rest := skeleton.get_bone_global_rest(_mb["head"])
 	_fp_align = Basis(Vector3.UP, PI).inverse() * head_rest.basis.orthonormalized()
+	# (Which way the snout points, as the head bone sees it: the models face +Z.)
+	_snout_local = head_rest.basis.orthonormalized().inverse() * Vector3(0.0, 0.0, 1.0)
 	_fp_anchor = head_rest.affine_inverse() * (head_rest.origin + FP_EYE / _model_scale)
 	_clip = ""
 	_shot = ""
@@ -1324,19 +1328,22 @@ func _pose_model(delta: float, alive: bool) -> void:
 	var ly := _look_yaw_s * live
 	var lp := _look_pitch_s * live
 	var down := anim_head_down * live * (0.0 if _clip.begins_with("eat") else 1.0)
-	# At a sprint the neck reaches forward and low, and takes up the body's rise and fall
-	# so that the head runs level; it looks a little into a turn.
-	var stretch := crouch * 0.3 + SPRINT_REACH * pose
+	# At a sprint the neck is raised in a curve and takes up the body's rise and fall,
+	# and the head is then held level whatever the body is doing, as a running bird's
+	# is; it looks a little into a turn.
+	var stretch := crouch * 0.3
+	var raised := NECK_UP * pose
 	var steady := clampf(rise * HEAD_STEADY, -0.2, 0.2)
 	ly += clampf(_turn_s * 0.09, -0.3, 0.3) * sprint
-	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch - steady * 0.5, ly * 0.3)
-	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 - steady * 0.5, ly * 0.3)
-	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady + tip * HEAD_LEVEL, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
-	if _shot == "" and maxf(anim_bite, pose * 0.22) > 0.02 and alive and not _jaw_open.is_empty():
+	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch - steady * 0.5 + raised * 0.6, ly * 0.3)
+	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 - steady * 0.5 + raised * 0.4, ly * 0.3)
+	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
+	if pose > 0.01:
+		_turn_bone(_mb["head"], (SNOUT_LEVEL + lp * 0.4 - snout_pitch()) * pose)
+	if _shot == "" and anim_bite > 0.02 and alive and not _jaw_open.is_empty():
 		# A jaw the owner is holding open, between clips: part of the way to the roar's.
-		# (A raptor running flat out has its jaws a little parted.)
 		var jaw: int = _mb["jaw"]
-		var k := minf(maxf(anim_bite, pose * 0.22), 1.0) * 0.7
+		var k := minf(anim_bite, 1.0) * 0.7
 		skeleton.set_bone_pose_position(jaw, skeleton.get_bone_pose_position(jaw).lerp(_jaw_open[0], k))
 		skeleton.set_bone_pose_rotation(jaw, skeleton.get_bone_pose_rotation(jaw).slerp(_jaw_open[1], k))
 	if hide_head and int(_mb["neck1"]) >= 0:
@@ -1401,6 +1408,15 @@ func _gait_at(wave: PackedFloat32Array, at: float) -> float:
 	var x := fposmod(at, 1.0) * wave.size()
 	var i := int(x) % wave.size()
 	return lerpf(wave[i], wave[(i + 1) % wave.size()], x - floorf(x))
+
+
+## How far above level a model's snout is pointing right now (radians; 0 without a
+## model). Level is how the head sits in the model's rest pose.
+func snout_pitch() -> float:
+	if not uses_model():
+		return 0.0
+	var snout := skeleton.get_bone_global_pose(_mb["head"]).basis.orthonormalized() * _snout_local
+	return asin(clampf(snout.y, -1.0, 1.0))
 
 
 ## The height of whichever foot is lower (the one on the ground, if either is).

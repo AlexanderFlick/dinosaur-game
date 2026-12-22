@@ -502,7 +502,7 @@ func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
 	# --measure takes no pictures (so it runs headless, in seconds) and only prints the
 	# line of the body, averaged over two strides.
 	var measure := args.has("measure")
-	var line := [0.0, 0.0, 0.0, 0.0, 0.0]
+	var line := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var steps := 0
 	for f in (44 if measure else frames):
 		for i in (1 if measure else 5):
@@ -517,18 +517,19 @@ func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(dir.path_join("gait_%03d.png" % f))
 	print("shot gait x", 0 if measure else frames)
-	print("gait line: back rises %.1f deg from shoulders to hips, tail %.1f deg near the hips and %.1f deg at its end, hips %.2f m and head %.2f m above the feet" % [line[0] / steps, line[1] / steps, line[2] / steps, line[3] / steps, line[4] / steps])
+	print("gait line: back rises %.1f deg from shoulders to hips, tail %.1f deg near the hips and %.1f deg at its end, hips %.2f m and head %.2f m above the feet, neck rises %.1f deg to the head, snout %.1f deg above level" % [line[0] / steps, line[1] / steps, line[2] / steps, line[3] / steps, line[4] / steps, line[5] / steps, line[6] / steps])
 	_focus_off = Vector3.ZERO
 	body.queue_free()
 
 
 ## The line of a model's body, side on: how steeply the back rises from the shoulders to
-## the hips and the tail from there on (degrees, rising towards the tail), and how high
-## the hips and the head are above the lower foot (metres, at the game's size).
+## the hips and the tail from there on (degrees, rising towards the tail), how high the
+## hips and the head are above the lower foot (metres, at the game's size), how steeply
+## the neck rises to the head and where the snout points (degrees).
 func _body_line(body: DinoBody) -> Array:
 	var sk := body.skeleton
 	if sk == null or sk.find_bone("Tail_6") < 0:
-		return [0.0, 0.0, 0.0, 0.0, 0.0]
+		return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var at := func(bone_name: String) -> Vector3:
 		return (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(bone_name))).origin
 	var ahead := -body.global_basis.z
@@ -536,7 +537,8 @@ func _body_line(body: DinoBody) -> Array:
 		return rad_to_deg(atan2(rear.y - front.y, (front - rear).dot(ahead)))
 	var feet := minf(at.call("Leg_Base.L").y, at.call("Leg_Base.R").y)
 	return [slope.call(at.call("Neck_1"), at.call("Spine")), slope.call(at.call("Tail"), at.call("Tail_3")),
-		slope.call(at.call("Tail_3"), at.call("Tail_6")), at.call("Spine").y - feet, at.call("Head").y - feet]
+		slope.call(at.call("Tail_3"), at.call("Tail_6")), at.call("Spine").y - feet, at.call("Head").y - feet,
+		-float(slope.call(at.call("Head"), at.call("Neck_1"))), rad_to_deg(body.snout_pitch())]
 
 
 ## --view=chase: three raptors sprint through the grass, weaving round whatever is in

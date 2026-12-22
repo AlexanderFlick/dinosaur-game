@@ -362,13 +362,32 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
     the pelvis is tipped and the thighs turned back by as much) and the tail's root
     is raised into the same line (`TAIL_CARRY`), with only a curl towards its tip.
     Measured: the back rises 15 degrees from shoulders to hips, the tail 18 degrees
-    from there and 28 at its end. Do not bring the sprint crouch or a kinked-up tail
-    back. The line eases in and out (`SPRINT_EASE`), because a leap or a bite ends
+    from there and 28 at its end (since eased: see his next verdict). Do not bring
+    the sprint crouch or a kinked-up tail back. The line eases in and out (`SPRINT_EASE`), because a leap or a bite ends
     the sprint at once; what keeps time with the run clip (strides, bound, the hips'
     sway, the tail's swing) still stops with the clip. Sent as a before-and-after
     picture and a clip from the side, the front and behind.
-  - `--view=gait --measure` (headless, two seconds) prints those numbers. Use it to
-    set the line before taking any picture; a walk reads back -13, tail 5 and 11.
+  - His verdict on that, with a studio picture of a film-style raptor in mid-stride,
+    side on: "I want them to look more like this. I would say they're more bird-like
+    in how the torso behaves". The picture: trunk close to level (the back rises
+    about 7 degrees to the hips), the neck rising in an S to a level head carried
+    above the back, the tail straight on from the hips and rising about 12 degrees,
+    long legs with one foot tucked up under the body. The second version had tipped
+    the body 15 degrees nose-down with the head near the ground: too far. Now
+    `SPRINT_TIP` is small (the back rises 5 degrees), the neck is raised (`NECK_UP`)
+    and the head is then held level whatever the body does (`SNOUT_LEVEL`, through
+    `DinoBody.snout_pitch()`), the tail rises 9 degrees and 17 at its end, the legs
+    are straighter still (`SPRINT_TALL` 0.7) and the trunk is steadier (`HIP_TWIST`,
+    `HIP_ROCK` and `BOUND` turned down). Head 0.82 m against hips 0.72 m. The picture
+    is reference only, like the recordings. The model's head is bigger and its neck
+    and legs shorter than that animal's; posing cannot change that.
+  - The jaw: the model's rest pose has the mouth open (the roar is nearly the rest
+    pose); shut is about 13 degrees from rest, which is where walk, trot and idle
+    hold it, and the run clip opens it 4 degrees at most. The teeth show even when
+    it is shut. Blending the jaw "towards rest" to close it opens it.
+  - `--view=gait --measure` (headless, two seconds) prints the line: back, tail,
+    hips, head, neck and snout. Use it to set the line before taking any picture; a
+    walk reads back -13, tail 5 and 12, neck 40, snout 10.
   - Judge it with `--view=gait` (stills, a minute) and `--view=chase` (a clip from a
     camera travelling with three raptors: behind, `--from=front`, or `--from=side
     --bare`; three minutes for 60 frames). Seen from close behind, an animal a few

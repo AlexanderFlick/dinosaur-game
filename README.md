@@ -266,9 +266,10 @@ tools/launcher/             the Windows desktop launcher
   stride may get; `KICK_UP` the fold of the trailing foot; `BOUND` how high the hips
   bounce; `HIP_TWIST` and `HIP_ROCK` the hips' sway. The line of the body is
   `SPRINT_TALL` (how much straighter the legs are, which is how high the hips ride),
-  `SPRINT_TIP` (how far the body tips forward over the hips), `TAIL_CARRY` (how much
-  of that tip the tail is raised by: this is what keeps the tail on the line of the
-  back) and `SPRINT_REACH` and `HEAD_LEVEL` for the neck and head. The tail is lists
+  `SPRINT_TIP` (how far the body tips forward over the hips: a little), `TAIL_CARRY`
+  (how much of that tip the tail is raised by: this is what keeps the tail on the line
+  of the back), `NECK_UP` (how far the neck is raised, which is how high the head is
+  carried) and `SNOUT_LEVEL` (where the snout is held pointing). The tail is lists
   with one number per joint from root to tip: `TAIL_LIFT` (the curl towards its tip),
   `TAIL_SWING` (side to side), `TAIL_FLICK` (up and down), `TAIL_LAG` (how late each
   joint is: bigger numbers make more of a wave), and `TAIL_TURN` for the curl into a
@@ -348,11 +349,13 @@ uses the generated animals and everything else works the same.
 - The raptor's sprint. The pack's run clip was made for about a third of the game's top
   speed, so played fast enough to keep up it was a blur of small steps. Above a canter
   the raptor model now runs the way film raptors do: the legs turn over more slowly and
-  reach further instead, the trailing foot folds up high behind, and the hips bound,
-  twist and rock. The legs are straighter than in the clip, so the hips ride high, and
-  the body tips forward over them: seen from the side it is one rising line, from a low
-  head up the back to the hips and on along the tail, which curls up at its tip and
-  whips from side to side, each joint a little later than the one before. It leans
+  reach further instead, and the trailing foot folds up high behind. The body is
+  carried like a running bird's: the legs are straighter than in the clip, so the hips
+  ride high; the trunk stays close to level and steady over them while the legs do the
+  work; the neck rises in a curve to a head held above the back, which stays level
+  whatever the body does; and the tail carries the line of the back on behind, rising
+  gently, and whips from side to side, each joint a little later than the one before.
+  It leans
   hard into turns. All of it is
   read off the clip's own legs, so it keeps time with the feet. It is the "the sprint"
   block at the top of `scripts/dino/dino_body.gd` and "A raptor at a sprint" in
