@@ -16,6 +16,11 @@ var _pitch := -0.15
 var _walk_speed := 6.0
 
 
+## Added to the camera's place when telling the vegetation where to grow grass: a big
+## number moves the grass away, for views that need to see an animal's feet.
+var _focus_off := Vector3.ZERO
+
+
 func _ready() -> void:
 	var args := _args()
 	if args.has("quality"):
@@ -114,7 +119,7 @@ func _process(delta: float) -> void:
 			dir += cam.basis.x
 		var boost := 4.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
 		cam.position += dir * _walk_speed * boost * delta
-	veg.set_focus(cam.position)
+	veg.set_focus(cam.position + _focus_off)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -293,6 +298,10 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 	atmosphere.set_mood(mood, 0.0)
 	for i in 12:
 		await get_tree().process_frame
+	if only_view == "chase":
+		await _shoot_chase(dir, origin)
+		get_tree().quit()
+		return
 	# pose -> [seconds simulated before the picture, fields to set, thing to tell the body]
 	var poses := {
 		"idle": [1.0, {}, ""],
@@ -419,6 +428,9 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 			own.queue_free()
 			eye.queue_free()
 			continue
+		if only_view == "gait" and id == "raptor":
+			await _shoot_gait(dir, spot, spec)
+			continue
 		if (only_view == "marks" or only_view == "mark") and id == "raptor":
 			await _shoot_marks(dir, spot, spec, only_view == "mark")
 			continue
@@ -449,6 +461,165 @@ func _run_dinos(dir: String, origin: Vector3, mood: int, only_view: String) -> v
 		for body in pair:
 			body.queue_free()
 	get_tree().quit()
+
+
+## --view=gait: a raptor running on the spot, side on, with the grass taken away so that
+## its legs show: --frames=<n> pictures a twelfth of a second apart (run with
+## --fixed-fps 12), at --speed=<m/s> (16 if not given) and turning at --turn=<rad/s>.
+## --from=back looks at it from behind and a little above (the hips and the tail), and
+## --from=front head on (the lean into a turn).
+func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
+	var args := _args()
+	var frames := int(args.get("frames", "8"))
+	var pace := float(args.get("speed", "16"))
+	var turn := float(args.get("turn", "0"))
+	var from := String(args.get("from", "side"))
+	_focus_off = Vector3(300.0, 0.0, 300.0)
+	var tall := float(spec["height"])
+	var body := DinoBody.new()
+	add_child(body)
+	body.build(spec, Game.pack_look(0))
+	body.position = spot
+	body.rotation.y = -PI * 0.5
+	body.run_speed = 17.0
+	body.anim_speed = pace
+	body.anim_turn = turn
+	cam.fov = float(args.get("fov", "38"))
+	# (The animal faces +X here.)
+	if from == "front":
+		cam.position = spot + Vector3(6.0, tall * 0.75, 0.0)
+	elif from == "back":
+		cam.position = spot + Vector3(-6.2, tall * 1.5, 0.0)
+	elif from == "quarter":
+		cam.position = spot + Vector3(-4.6, tall * 1.1, 2.8)
+	else:
+		cam.position = spot + Vector3(0.0, tall * 0.6, 5.2)
+	cam.look_at(spot + Vector3(0.0, tall * 0.5, 0.0), Vector3.UP)
+	for i in 8:
+		await get_tree().process_frame
+	for i in 30:
+		body.animate(1.0 / 60.0)
+	for f in frames:
+		for i in 5:
+			body.animate(1.0 / 60.0)
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join("gait_%03d.png" % f))
+	print("shot gait x", frames)
+	_focus_off = Vector3.ZERO
+	body.queue_free()
+
+
+## --view=chase: three raptors sprint away through the grass, weaving round whatever is
+## in their way, filmed from just behind them at 24 frames a second (so run it with
+## --fixed-fps 24). --frames=<n>, --speed=<m/s>, --fov=<degrees>.
+func _shoot_chase(dir: String, origin: Vector3) -> void:
+	var args := _args()
+	var frames := int(args.get("frames", "72"))
+	var pace := float(args.get("speed", "16"))
+	var spec := Species.by_id("raptor")
+	# The clearest, most level straight line near the start.
+	var far := pace * frames / 24.0 + 40.0
+	var best := -INF
+	var yaw0 := 0.0
+	var from := origin
+	for ring: float in [0.0, 35.0, 70.0]:
+		for around in (1 if ring == 0.0 else 8):
+			var start := origin + Vector3(cos(TAU * around / 8.0), 0.0, sin(TAU * around / 8.0)) * ring
+			for k in 24:
+				var score := _run_score(start, TAU * k / 24.0, far)
+				if score > best:
+					best = score
+					yaw0 = TAU * k / 24.0
+					from = start
+	var ahead := Vector3(-sin(yaw0), 0.0, -cos(yaw0))
+	var right := Vector3(cos(yaw0), 0.0, -sin(yaw0))
+	print("chase from ", from, " heading ", yaw0, " score ", best)
+	var places := [Vector2(0.2, 0.0), Vector2(-1.9, -2.6), Vector2(2.1, -1.5)]
+	var runners: Array[DinoBody] = []
+	var spots: Array[Vector3] = []
+	var yaws: Array[float] = []
+	var rates: Array[float] = []
+	var pitches: Array[float] = []
+	for i in places.size():
+		var body := DinoBody.new()
+		add_child(body)
+		body.build(spec, Game.pack_look(i))
+		body.run_speed = 16.0
+		runners.append(body)
+		spots.append(terrain.snap(from + right * places[i].x + ahead * places[i].y))
+		yaws.append(yaw0)
+		rates.append(0.0)
+		pitches.append(0.0)
+	cam.fov = float(args.get("fov", "40"))
+	var cam_y := terrain.height_at(from.x, from.z) + 2.0
+	var t := 0.0
+	var dt := 1.0 / 48.0
+	# (Two seconds of running before the first picture, so that everything has settled.)
+	for f in frames + 48:
+		for sub in 2:
+			t += dt
+			for i in runners.size():
+				var want := yaw0 + 0.09 * sin(t * 1.7 + i * 2.2)
+				var to := Vector3(-sin(want), 0.0, -cos(want))
+				var going := Vector3(-sin(yaws[i]), 0.0, -cos(yaws[i]))
+				to = (to + veg.avoid(spots[i], going * pace, 0.6) * 1.5).normalized()
+				var step := clampf(angle_difference(yaws[i], atan2(-to.x, -to.z)), -2.6 * dt, 2.6 * dt)
+				yaws[i] += step
+				rates[i] = lerpf(rates[i], step / dt, 0.25)
+				going = Vector3(-sin(yaws[i]), 0.0, -cos(yaws[i]))
+				var p := veg.resolve(spots[i] + going * pace * dt, 0.5)
+				p.y = terrain.height_at(p.x, p.z)
+				spots[i] = p
+				var rise := terrain.height_at(p.x + going.x, p.z + going.z) - terrain.height_at(p.x - going.x, p.z - going.z)
+				pitches[i] = lerpf(pitches[i], clampf(atan2(rise, 2.0), -0.5, 0.5), 1.0 - exp(-8.0 * dt))
+				var body := runners[i]
+				body.position = p
+				body.rotation.y = yaws[i]
+				body.anim_speed = pace
+				body.anim_turn = rates[i]
+				body.anim_pitch = pitches[i]
+				body.animate(dt)
+		var middle := (spots[0] + spots[1] + spots[2]) / 3.0
+		var along := (middle - from).dot(ahead)
+		var seat := from + ahead * (along - 9.0) + right * 0.3
+		cam_y = lerpf(cam_y, terrain.height_at(seat.x, seat.z) + 2.1, 0.12)
+		cam.position = Vector3(seat.x, cam_y, seat.z)
+		var aim := from + ahead * (along + 4.0) + right * 0.2
+		cam.look_at(Vector3(aim.x, lerpf(middle.y, cam_y - 2.0, 0.5) + 1.3, aim.z), Vector3.UP)
+		if f < 48:
+			if f % 8 == 0:
+				await get_tree().process_frame
+			continue
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join("chase_%03d.png" % (f - 48)))
+	print("shot chase x", frames)
+	for body in runners:
+		body.queue_free()
+
+
+## How good a straight line is for --view=chase: level, dry, and nothing standing on it.
+func _run_score(start: Vector3, yaw: float, far: float) -> float:
+	var ahead := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var score := 0.0
+	var last := terrain.height_at(start.x, start.z)
+	var d := -10.0
+	while d < far:
+		var p := start + ahead * d
+		if not terrain.is_open_ground(p.x, p.z):
+			score -= 6.0
+		var h := terrain.height_at(p.x, p.z)
+		score -= absf(h - last) * 1.5
+		last = h
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				for o in veg.obstacles_at(Vector2i(floori(p.x / Vegetation.HASH_CELL) + dx, floori(p.z / Vegetation.HASH_CELL) + dz)):
+					var gap := Vector2(p.x - o.x, p.z - o.y).length() - o.z
+					if gap < 5.0:
+						score -= (5.0 - gap) * 0.4
+		d += 2.5
+	return score
 
 
 ## --view=marks: the first six pack raptors as PackIdentity makes them, side on, once as

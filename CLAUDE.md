@@ -180,9 +180,10 @@ hunter" says how it plays and where to tune it. Read both before touching it.
 - He said of the raptor model: "I hope that makes the raptor animation a little bit
   smoother. It was a little rough at full speed in the game". At 16 m/s the run clip
   plays at over three times its natural speed; at the hunter's pace about twice. Ask
-  whether it looks smoother there. If it does, the same easing in raptor mode means
-  letting the legs turn slower than the ground speed asks (feet slide a little, mostly
-  hidden in the grass): do not change raptor mode's speed, which he said makes sense.
+  whether it looks smoother there. The same easing is now in raptor mode too, as part
+  of the sprint (see "Dinosaur models"): the legs turn slower than the ground speed
+  asks and the strides are longer, so the feet slide a little, mostly hidden in the
+  grass. Raptor mode's speed, which he said makes sense, was not changed.
 - Not done, and not to be started unasked: a body and shadow for the hunter; friendly
   fire; cover for animals; sounds for the reactions (the animals are silent); the
   lab's camera lens; more guns.
@@ -327,6 +328,36 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
   starts its idle clip at a random point too, and runs its clips a few per cent fast
   or slow (`_cadence`). The generated bodies always had a random `phase`. He has not
   yet said whether it is fixed: ask.
+- The sprint (21 Dec 2026). He asked: "Can you make the dinosaurs run like the
+  velociraptors in the Jurassic World with Blue? I loved how they looked when they
+  ran", and of a film clip seen from behind: "I like the way the backside of the
+  raptors looks". YouTube cannot be opened from a session (his Chrome's site
+  permissions block it for Claude, and stayed blocked after he changed them: do not
+  try it another way), so he sent a screen recording. What it shows, from behind: the
+  tail carried high in a curve and whipping from side to side, the rump bobbing, the
+  legs close under the body with the feet flicking up behind; from the side, the head
+  low, forward and steady. That recording is reference only: nothing from it goes in
+  the repo or back to him, and nothing here copies the film's animals or their names.
+  Built from it for the raptor model (README "Dinosaur models", `SPRINTERS`): slower
+  legs with longer strides (`STRIDE_EASE`: this is the smoother full-speed run he
+  hoped for, and raptor mode's speed is untouched), the foot kicked up, the bound,
+  the hips' twist and rock, the low body and steady head, the lean, and the tail.
+  - Everything keeps time with the feet because it is read off the run clip:
+    `_measure_gait()` steps through the clip once per species (it needs the body in
+    the tree) and keeps the stride as two waves, and the tail plays those back later
+    and later towards the tip. A first try passed the swing from joint to joint
+    through a smoothing step each: by the fourth joint nothing was left of it.
+  - The tail's bones hang from `Base`, not from the pelvis (`Spine`), so they do not
+    turn with the hips: the tail's own numbers are all it gets. It points backwards,
+    so `_turn_bone` with a negative pitch is what raises it.
+  - The clip's own hip bounce is a centimetre at the model's size. `BOUND` triples
+    the rise and adds little to the fall, when a foot is down.
+  - Judge it with `--view=gait` (stills, a minute) and `--view=chase` (a clip from
+    behind in the grass, four minutes for 84 frames). Seen from close behind, an
+    animal a few metres off the camera's line looks side-on; that is the lens, not a
+    fault. First tail was a stick wagging 45 degrees each way; it was calmed and
+    curved before he saw it. He has seen one clip: ask how the tail and the bound
+    read in play, and whether the T. rex should get a heavier version of the same.
 - Not done yet: the other three theropods (could be new enemies); first-person claws
   from the model (still generated, coloured to match); the customiser's pattern and
   plumage on a model (ignored; pack raptors do get their own marking, see "The pack");

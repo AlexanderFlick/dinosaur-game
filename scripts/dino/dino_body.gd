@@ -54,11 +54,67 @@ const CALL_TIME := 1.1
 ## How fast (per second) a generated body sinks into a rest and rises out of it.
 const REST_RATE := 1.2
 
+# ---------------------------------------------------------------- the sprint
+# How a raptor model runs flat out (see "A raptor at a sprint" in _pose_model). The
+# clip on its own was made for a third of the game's speed, so played to keep up it
+# was a blur of little steps. These turn it into the run of the films: long strides,
+# the hips rocking and the tail swinging behind, the body low and the head steady.
+
+## Which species run this way.
+const SPRINTERS := ["raptor"]
+## Of the speed above the run clip's own pace, how much is met by faster legs. The rest
+## has to come from longer strides (and what they cannot cover, the grass hides).
+const STRIDE_EASE := 0.4
+## How much further the legs swing, at most (0.4 = 40% more than the clip's own swing).
+const STRIDE_REACH := 0.4
+## How much further the trailing foot is folded up behind (radians at the shin).
+const KICK_UP := 0.34
+## How much further the hips rise than in the clip (0 = as animated, 2 = three times
+## as far), and how much of that they also sink at the bottom of a stride: less, because
+## that is when a foot is on the ground and would go through it.
+const BOUND := 2.0
+const BOUND_SINK := 0.35
+## How much of that rise and fall the neck takes out, so that the head runs level
+## (radians per metre at the model's own size: about one over the neck's length).
+const HEAD_STEADY := 3.2
+## How far the hips twist and rock with the legs (radians per radian the thighs are apart).
+const HIP_TWIST := 0.1
+const HIP_ROCK := 0.085
+## The tail, root to tip. At a sprint it is carried up off the level in a rising curve
+## (TAIL_LIFT, radians at each joint), swings from side to side with the hips
+## (TAIL_SWING, radians each way at each joint) and flicks up and down with their rise
+## and fall (TAIL_FLICK). Each joint does what the hips did a little earlier (TAIL_LAG,
+## as a share of one stride), so the swing travels down the tail and the tip whips: the
+## bigger the last lag, the more of a wave it is.
+const TAIL_LIFT := [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.04]
+const TAIL_SWING := [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08]
+const TAIL_FLICK := [0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.045]
+const TAIL_LAG := [0.0, 0.05, 0.11, 0.18, 0.26, 0.34, 0.42]
+## In a turn the tail curls to the inside: radians at each joint per radian a second,
+## and how fast each joint follows the one before (per second).
+const TAIL_TURN := 0.03
+const TAIL_FOLLOW := [26.0, 20.0, 15.0, 11.5, 9.0, 7.5, 6.5]
+## How much lower it runs (as a share of the stalking crouch) and how far the neck
+## reaches forward.
+const SPRINT_LOW := 0.14
+const SPRINT_REACH := 0.2
+## How hard it leans into a turn at a sprint (radians per radian a second), and the most.
+const SPRINT_BANK := 0.17
+const SPRINT_BANK_MOST := 0.55
+
 var _time := 0.0
 var _turn_s := 0.0
 var _look_yaw_s := 0.0
 var _look_pitch_s := 0.0
 var _tail_yaw := PackedFloat32Array([0, 0, 0, 0, 0])
+# The sprint: is this species a sprinter, how much longer than the clip's each stride
+# has to be right now, the tail joints' swing, and the model's tail bones.
+var _sprinter := false
+var _wants_sprint := false
+var _own_eyes := false
+var _stride := 1.0
+var _tail_swing := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0])
+var _tail_bones := PackedInt32Array()
 var _quad := false
 var _head_base := Vector3.ZERO
 var _head_axis := Vector3.FORWARD
@@ -845,6 +901,20 @@ func _build_model(shadow_only: bool) -> void:
 	bone = {"hips": _mb["base"], "head": _mb["head"], "jaw": _mb["jaw"], "neck1": _mb["neck1"], "neck2": _mb["neck2"]}
 
 	_jaw_open = _find_jaw_open()
+	_wants_sprint = SPRINTERS.has(String(spec["id"]))
+	_sprinter = false
+	_own_eyes = false
+	_stride = 1.0
+	if _wants_sprint:
+		_mb["pelvis"] = skeleton.find_bone("Spine")
+		for i in 3:
+			_mb["chest%d" % i] = skeleton.find_bone("Spine_%d" % (i + 2))
+		_tail_bones = PackedInt32Array()
+		for bone_name: String in ["Tail", "Tail_1", "Tail_2", "Tail_3", "Tail_4", "Tail_5", "Tail_6"]:
+			_tail_bones.append(skeleton.find_bone(bone_name))
+		if not model.has("gait") and is_inside_tree():
+			model["gait"] = _measure_gait("run")
+		_sprinter = model.has("gait")
 	# For first person (see lock_head_to): how the head sits when the animal looks dead
 	# ahead, and where on the head its eyes are.
 	var head_rest := skeleton.get_bone_global_rest(_mb["head"])
@@ -864,6 +934,9 @@ func _build_model(shadow_only: bool) -> void:
 func set_first_person() -> void:
 	if not uses_model():
 		return
+	# (Seen from its own eyes it keeps the plain run: the sprint's pose is for those
+	# looking on, and the snout in view should not shift about.)
+	_own_eyes = true
 	for i in _levels.size():
 		var mi := _levels[i]
 		mi.visible = i == 0
@@ -936,6 +1009,13 @@ func _start_shot(clip: String, rate: float, from: float, blend: float) -> void:
 func _animate_model(delta: float) -> void:
 	_time += delta
 	var clips: Dictionary = model["meta"]["clips"]
+	if _wants_sprint and not _sprinter:
+		# Built before it was in the scene, where a clip cannot be stepped through:
+		# measure the stride now (once per species), and start its clip again after.
+		if not model.has("gait") and is_inside_tree() and _shot == "":
+			model["gait"] = _measure_gait("run")
+			_clip = ""
+		_sprinter = model.has("gait")
 	var speed := absf(anim_speed)
 	var y := global_position.y
 	if delta > 0.0:
@@ -1009,6 +1089,14 @@ func _animate_model(delta: float) -> void:
 				high *= 0.93
 			want = "walk" if speed < low else ("trot" if speed < high else "run")
 			rate = clampf(speed / (float(clips[want]["speed"]) * k), 0.45, 3.4)
+			var stride := 1.0
+			if _sprinter and want == "run" and rate > 1.0:
+				# Long strides, not fast legs: only part of the extra speed goes into
+				# the legs' pace (see STRIDE_EASE).
+				var eased := 1.0 + (rate - 1.0) * STRIDE_EASE
+				stride = rate / eased
+				rate = eased
+			_stride = lerpf(_stride, stride, 1.0 - exp(-5.0 * delta))
 		if not _player.has_animation(want):
 			want = "idle"
 		if want != _clip:
@@ -1120,8 +1208,13 @@ func _pose_model(delta: float, alive: bool) -> void:
 	_look_yaw_s = lerpf(_look_yaw_s, clampf(look_yaw, -1.3, 1.3), 1.0 - exp(-6.0 * delta))
 	_look_pitch_s = lerpf(_look_pitch_s, clampf(look_pitch, -0.7, 0.7), 1.0 - exp(-6.0 * delta))
 	var bank := clampf(_turn_s * 0.11 * (0.35 + s01), -0.4, 0.4) * live
+	# A raptor at a sprint (0 below a canter, 1 flat out): see the block further down.
+	var sprint := 0.0
+	if _sprinter and not _own_eyes and _clip == "run" and _shot == "" and anim_air < 0.5:
+		sprint = smoothstep(0.25, 0.75, s01) * live
+		bank = lerpf(bank, clampf(_turn_s * SPRINT_BANK, -SPRINT_BANK_MOST, SPRINT_BANK_MOST), sprint)
 	# (No stalking crouch on top of a sit or a lie: the clips fold the legs themselves.)
-	var crouch := anim_crouch * live * (0.0 if _rest_pose != 0 else 1.0)
+	var crouch := (anim_crouch + SPRINT_LOW * sprint) * live * (0.0 if _rest_pose != 0 else 1.0)
 
 	# Stalking: fold the legs, then lower the body by however much that lifted the feet.
 	if crouch > 0.01:
@@ -1138,21 +1231,139 @@ func _pose_model(delta: float, alive: bool) -> void:
 		skeleton.set_bone_global_pose(_mb["base"], base)
 	_turn_bone(_mb["base"], anim_pitch, 0.0, bank)
 
+	# A raptor at a sprint. Everything here is read off the legs as the clip has them
+	# this frame (how far each thigh is ahead of or behind its middle place), so it
+	# keeps time with the feet whatever the clip is doing.
+	var apart := 0.0
+	var rise := 0.0
+	if sprint > 0.01:
+		var gait: Dictionary = model["gait"]
+		var left := _thigh_pitch("L") - float(gait["thigh_L"])
+		var right := _thigh_pitch("R") - float(gait["thigh_R"])
+		apart = clampf(left - right, -1.4, 1.4) * sprint
+		# Longer strides: each thigh swings further the way it is already going, and the
+		# foot that is off the ground is folded up higher behind.
+		var reach := clampf(_stride - 1.0, 0.0, STRIDE_REACH) * sprint
+		for side: String in ["L", "R"]:
+			var swing := left if side == "L" else right
+			var foot_up := clampf((skeleton.get_bone_global_pose(_mb["foot_" + side]).origin.y - float(gait["foot_low"])) / maxf(float(gait["foot_lift"]), 0.001), 0.0, 1.0)
+			var kick := foot_up * clampf(0.3 - swing, 0.0, 1.0) * KICK_UP * sprint
+			_turn_bone(_mb["thigh_" + side], swing * reach)
+			_turn_bone(_mb["shin_" + side], -kick)
+			_turn_bone(_mb["meta_" + side], kick * 0.7)
+		# The bound: the hips rise and fall further than the clip has them.
+		var base := skeleton.get_bone_global_pose(_mb["base"])
+		var up := (base.origin.y - float(gait["hip_y"])) * sprint
+		var more := up * BOUND * (1.0 if up > 0.0 else BOUND_SINK)
+		rise = up + more
+		base.origin.y += more
+		skeleton.set_bone_global_pose(_mb["base"], base)
+		# The hips twist towards the leading leg and rock over the standing one; the
+		# chest turns back the other way, so the shoulders and head stay square on.
+		_turn_bone(_mb["pelvis"], 0.0, -apart * HIP_TWIST, -apart * HIP_ROCK)
+		for i in 3:
+			_turn_bone(_mb["chest%d" % i], 0.0, apart * HIP_TWIST * 0.33, apart * HIP_ROCK * 0.28)
+	if _sprinter and not _tail_bones.is_empty():
+		# The tail. Its curl into a turn passes down it joint by joint, each a little
+		# late. At a sprint it is also carried high and repeats what the hips are doing
+		# (read from the run clip, measured once), later and later towards the tip.
+		var gait: Dictionary = model["gait"]
+		# (Only asked for while the run clip is playing: a player with no clip complains.)
+		var at := fposmod(_player.current_animation_position / float(gait["length"]), 1.0) if sprint > 0.01 else 0.0
+		var lead := -_turn_s * sprint
+		for i in _tail_bones.size():
+			_tail_swing[i] = lerpf(_tail_swing[i], lead, 1.0 - exp(-float(TAIL_FOLLOW[i]) * delta))
+			lead = _tail_swing[i]
+			var yaw := _tail_swing[i] * TAIL_TURN
+			var lift := 0.0
+			if sprint > 0.01:
+				var then := at - float(TAIL_LAG[i])
+				yaw -= _gait_at(gait["swing"], then) * float(TAIL_SWING[i]) * sprint
+				lift = (float(TAIL_LIFT[i]) - _gait_at(gait["bob"], then) * float(TAIL_FLICK[i])) * sprint
+			if absf(yaw) + absf(lift) > 0.0005:
+				# (The tail points backwards, so tipping the bone "down" raises it.)
+				_turn_bone(_tail_bones[i], -lift, yaw)
+
 	var ly := _look_yaw_s * live
 	var lp := _look_pitch_s * live
 	var down := anim_head_down * live * (0.0 if _clip.begins_with("eat") else 1.0)
-	var stretch := crouch * 0.3
-	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch, ly * 0.3)
-	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5, ly * 0.3)
-	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1, ly * 0.4, -bank * 0.4)
-	if _shot == "" and anim_bite > 0.02 and alive and not _jaw_open.is_empty():
+	# At a sprint the neck reaches forward and low, and takes up the body's rise and fall
+	# so that the head runs level; it looks a little into a turn.
+	var stretch := crouch * 0.3 + SPRINT_REACH * sprint
+	var steady := clampf(rise * HEAD_STEADY, -0.2, 0.2)
+	ly += clampf(_turn_s * 0.09, -0.3, 0.3) * sprint
+	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch - steady * 0.5, ly * 0.3)
+	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 - steady * 0.5, ly * 0.3)
+	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
+	if _shot == "" and maxf(anim_bite, sprint * 0.22) > 0.02 and alive and not _jaw_open.is_empty():
 		# A jaw the owner is holding open, between clips: part of the way to the roar's.
+		# (A raptor running flat out has its jaws a little parted.)
 		var jaw: int = _mb["jaw"]
-		var k := minf(anim_bite, 1.0) * 0.7
+		var k := minf(maxf(anim_bite, sprint * 0.22), 1.0) * 0.7
 		skeleton.set_bone_pose_position(jaw, skeleton.get_bone_pose_position(jaw).lerp(_jaw_open[0], k))
 		skeleton.set_bone_pose_rotation(jaw, skeleton.get_bone_pose_rotation(jaw).slerp(_jaw_open[1], k))
 	if hide_head and int(_mb["neck1"]) >= 0:
 		skeleton.set_bone_pose_scale(_mb["neck1"], Vector3(0.001, 0.001, 0.001))
+
+
+## How far forward a thigh is pointing, in radians from straight down (the models face +Z).
+func _thigh_pitch(side: String) -> float:
+	var d := skeleton.get_bone_global_pose(_mb["shin_" + side]).origin - skeleton.get_bone_global_pose(_mb["thigh_" + side]).origin
+	return atan2(d.z, -d.y)
+
+
+## What a travelling clip does with the legs and hips, measured by stepping through it
+## once: the middle of each thigh's swing, the hips' middle height, and how low and how
+## high a foot goes. The sprint (see _pose_model) is built on these. Shared by every
+## animal of the species.
+func _measure_gait(clip: String) -> Dictionary:
+	var anim := _player.get_animation(clip)
+	var steps := 24
+	var thighs := {"L": PackedFloat32Array(), "R": PackedFloat32Array()}
+	var hips := PackedFloat32Array()
+	var foot_low := INF
+	var foot_high := -INF
+	_player.play(clip)
+	for i in steps:
+		_player.seek(anim.length * float(i) / steps, true)
+		_player.advance(0.0)
+		for side: String in ["L", "R"]:
+			thighs[side].append(_thigh_pitch(side))
+			var y := skeleton.get_bone_global_pose(_mb["foot_" + side]).origin.y
+			foot_low = minf(foot_low, y)
+			foot_high = maxf(foot_high, y)
+		hips.append(skeleton.get_bone_global_pose(_mb["base"]).origin.y)
+	_player.stop()
+	var mid := {"L": 0.0, "R": 0.0}
+	var hip := 0.0
+	for i in steps:
+		mid["L"] = float(mid["L"]) + thighs["L"][i] / steps
+		mid["R"] = float(mid["R"]) + thighs["R"][i] / steps
+		hip += hips[i] / steps
+	# The stride as two waves, each from -1 to 1 round the clip: how far the left thigh
+	# is ahead of the right, and how high the hips are. The tail plays these back.
+	var swing := PackedFloat32Array()
+	var bob := PackedFloat32Array()
+	var most := 0.001
+	var tall := 0.0001
+	for i in steps:
+		swing.append((thighs["L"][i] - float(mid["L"])) - (thighs["R"][i] - float(mid["R"])))
+		bob.append(hips[i] - hip)
+		most = maxf(most, absf(swing[i]))
+		tall = maxf(tall, absf(bob[i]))
+	for i in steps:
+		swing[i] /= most
+		bob[i] /= tall
+	return {"thigh_L": float(mid["L"]), "thigh_R": float(mid["R"]), "hip_y": hip, "foot_low": foot_low,
+		"foot_lift": foot_high - foot_low, "length": anim.length, "swing": swing, "bob": bob}
+
+
+## One of the stride's waves (see _measure_gait) at a point in the stride, 0 to 1 and
+## round again.
+func _gait_at(wave: PackedFloat32Array, at: float) -> float:
+	var x := fposmod(at, 1.0) * wave.size()
+	var i := int(x) % wave.size()
+	return lerpf(wave[i], wave[(i + 1) % wave.size()], x - floorf(x))
 
 
 func _feet_height() -> float:

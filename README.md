@@ -260,6 +260,16 @@ tools/launcher/             the Windows desktop launcher
   `shaders/dino_marks.gdshaderinc` draws them: `dino_mark()` is the shape of each
   marking, `dino_scars()` where the scars sit and `mk_slash()` how wide a slash is.
   `Game.pack_look()` sets a marking's colour and strength.
+- **How a raptor runs flat out**: the block headed "the sprint" at the top of
+  `scripts/dino/dino_body.gd`. `STRIDE_EASE` is how much of the speed comes from faster
+  legs (lower is slower legs and longer strides) and `STRIDE_REACH` how much longer a
+  stride may get; `KICK_UP` the fold of the trailing foot; `BOUND` how high the hips
+  bounce; `HIP_TWIST` and `HIP_ROCK` the hips' sway. The tail is five lists, one number
+  per joint from root to tip: `TAIL_LIFT` (how high it is carried, and how curved),
+  `TAIL_SWING` (side to side), `TAIL_FLICK` (up and down), `TAIL_LAG` (how late each
+  joint is: bigger numbers make more of a wave) and `TAIL_TURN` for the curl into a
+  turn. `SPRINT_LOW`, `SPRINT_REACH` and `SPRINT_BANK` are how low it runs, how far the
+  neck reaches and how hard it leans. `SPRINTERS` is which species run this way.
 - **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
@@ -332,6 +342,16 @@ uses the generated animals and everything else works the same.
   lean into a turn, where the animal is looking, and the stalking crouch.
 - A model is scaled so that its hips are as high as the generated animal's. `fit` in
   `DinoModels.MODELS` adjusts that per species.
+- The raptor's sprint. The pack's run clip was made for about a third of the game's top
+  speed, so played fast enough to keep up it was a blur of small steps. Above a canter
+  the raptor model now runs the way film raptors do: the legs turn over more slowly and
+  reach further instead, the trailing foot folds up high behind, the hips bound, twist
+  and rock, the body drops and the neck stretches forward with the head held level, it
+  leans hard into turns, and the tail is carried high in a curve and whips from side to
+  side behind the hips, each joint a little later than the one before. All of it is
+  read off the clip's own legs, so it keeps time with the feet. It is the "the sprint"
+  block at the top of `scripts/dino/dino_body.gd` and "A raptor at a sprint" in
+  `_pose_model()`. The other animals and the generated raptor run as before.
 - Customising: the hide colour tints the model's own skin (the species' usual colour
   leaves it untouched) and the eye colour applies. Pattern and plumage do nothing on a
   model.
@@ -449,6 +469,12 @@ switches the voice off.
 - **The pack's looks**: `--dinos=C:/tmp/pics --view=marks` on the gallery lines up the
   first six pack raptors, as models and as generated animals; `--view=mark --who=1,4`
   takes the named ones close up from each side.
+- **The raptor's run**: `--dinos=C:/tmp/pics --view=gait` on the gallery runs one raptor
+  on the spot on bare ground and takes eight pictures through the stride (`--from=back`,
+  `quarter` or `front` for the other sides, `--speed=11` for another pace, `--turn=2`
+  for a turn, `--fov=20` to come closer). `--view=chase --frames=84`, run with
+  `--fixed-fps 24`, films three raptors sprinting away through the grass from just
+  behind them.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at
