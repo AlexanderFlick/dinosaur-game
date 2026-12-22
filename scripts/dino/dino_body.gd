@@ -80,13 +80,24 @@ const HEAD_STEADY := 3.2
 ## How far the hips twist and rock with the legs (radians per radian the thighs are apart).
 const HIP_TWIST := 0.1
 const HIP_ROCK := 0.085
-## The tail, root to tip. At a sprint it is carried up off the level in a rising curve
+## How far the body tips forward over the hips at a sprint (radians): the hips ride
+## high, the back runs down from them to a low chest and head, and the tail carries the
+## same line on behind them. TAIL_CARRY is how much of that tip the tail's root is
+## raised by (1 = the tail lies along the line of the back), HEAD_LEVEL how much of it
+## the head turns back up.
+const SPRINT_TIP := 0.3
+const TAIL_CARRY := 0.7
+const HEAD_LEVEL := 0.4
+## How much straighter the legs are than in the run clip, which runs in a crouch: this
+## is what puts the hips up high (0 = as the clip has them).
+const SPRINT_TALL := 0.5
+## The tail, root to tip. At a sprint it curls up a little towards the tip
 ## (TAIL_LIFT, radians at each joint), swings from side to side with the hips
 ## (TAIL_SWING, radians each way at each joint) and flicks up and down with their rise
 ## and fall (TAIL_FLICK). Each joint does what the hips did a little earlier (TAIL_LAG,
 ## as a share of one stride), so the swing travels down the tail and the tip whips: the
 ## bigger the last lag, the more of a wave it is.
-const TAIL_LIFT := [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.04]
+const TAIL_LIFT := [0.0, 0.0, 0.01, 0.015, 0.02, 0.03, 0.04]
 const TAIL_SWING := [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08]
 const TAIL_FLICK := [0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.045]
 const TAIL_LAG := [0.0, 0.05, 0.11, 0.18, 0.26, 0.34, 0.42]
@@ -94,10 +105,12 @@ const TAIL_LAG := [0.0, 0.05, 0.11, 0.18, 0.26, 0.34, 0.42]
 ## and how fast each joint follows the one before (per second).
 const TAIL_TURN := 0.03
 const TAIL_FOLLOW := [26.0, 20.0, 15.0, 11.5, 9.0, 7.5, 6.5]
-## How much lower it runs (as a share of the stalking crouch) and how far the neck
-## reaches forward.
-const SPRINT_LOW := 0.14
-const SPRINT_REACH := 0.2
+## How far the neck reaches forward and down (below 0 it is held up instead, against
+## the tip of the body, so that the head does not run along the ground).
+const SPRINT_REACH := -0.12
+## How fast the line of the body eases into and out of the sprint (per second). A leap
+## or a bite ends the sprint at once, and the body should not snap upright.
+const SPRINT_EASE := 9.0
 ## How hard it leans into a turn at a sprint (radians per radian a second), and the most.
 const SPRINT_BANK := 0.17
 const SPRINT_BANK_MOST := 0.55
@@ -112,6 +125,7 @@ var _tail_yaw := PackedFloat32Array([0, 0, 0, 0, 0])
 var _sprinter := false
 var _wants_sprint := false
 var _own_eyes := false
+var _sprint_pose := 0.0
 var _stride := 1.0
 var _tail_swing := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0])
 var _tail_bones := PackedInt32Array()
@@ -1213,8 +1227,11 @@ func _pose_model(delta: float, alive: bool) -> void:
 	if _sprinter and not _own_eyes and _clip == "run" and _shot == "" and anim_air < 0.5:
 		sprint = smoothstep(0.25, 0.75, s01) * live
 		bank = lerpf(bank, clampf(_turn_s * SPRINT_BANK, -SPRINT_BANK_MOST, SPRINT_BANK_MOST), sprint)
+	# (The line of the body, as against what keeps time with the run clip, eases in.)
+	_sprint_pose = lerpf(_sprint_pose, sprint, 1.0 - exp(-SPRINT_EASE * delta))
+	var pose := _sprint_pose
 	# (No stalking crouch on top of a sit or a lie: the clips fold the legs themselves.)
-	var crouch := (anim_crouch + SPRINT_LOW * sprint) * live * (0.0 if _rest_pose != 0 else 1.0)
+	var crouch := anim_crouch * live * (0.0 if _rest_pose != 0 else 1.0)
 
 	# Stalking: fold the legs, then lower the body by however much that lifted the feet.
 	if crouch > 0.01:
@@ -1236,6 +1253,7 @@ func _pose_model(delta: float, alive: bool) -> void:
 	# keeps time with the feet whatever the clip is doing.
 	var apart := 0.0
 	var rise := 0.0
+	var tip := SPRINT_TIP * pose
 	if sprint > 0.01:
 		var gait: Dictionary = model["gait"]
 		var left := _thigh_pitch("L") - float(gait["thigh_L"])
@@ -1258,15 +1276,34 @@ func _pose_model(delta: float, alive: bool) -> void:
 		rise = up + more
 		base.origin.y += more
 		skeleton.set_bone_global_pose(_mb["base"], base)
-		# The hips twist towards the leading leg and rock over the standing one; the
-		# chest turns back the other way, so the shoulders and head stay square on.
-		_turn_bone(_mb["pelvis"], 0.0, -apart * HIP_TWIST, -apart * HIP_ROCK)
+	if pose > 0.01:
+		# The line of the body. The legs are straighter than the clip has them, so the
+		# hips ride high, and the body tips forward over the hips, which also twist
+		# towards the leading leg and rock over the standing one. The thighs are turned
+		# back by as much as the hips were tipped, and the body is then set down (or up)
+		# by whatever all that did to the lower foot, so the foot on the ground stays on
+		# it. (The tail hangs from the hips' parent, not from the hips, so it is raised
+		# into the same line further down.)
+		var stood := _low_foot()
+		_turn_bone(_mb["pelvis"], -tip, -apart * HIP_TWIST, -apart * HIP_ROCK)
+		var tall := SPRINT_TALL * pose
+		for side: String in ["L", "R"]:
+			_turn_bone(_mb["thigh_" + side], tip - tall * 0.5)
+			_turn_bone(_mb["shin_" + side], tall * 0.8)
+			_turn_bone(_mb["meta_" + side], -tall * 0.42)
+			_turn_bone(_mb["foot_" + side], tall * 0.12)
+		var base := skeleton.get_bone_global_pose(_mb["base"])
+		base.origin.y -= _low_foot() - stood
+		skeleton.set_bone_global_pose(_mb["base"], base)
+		# The chest turns back against the hips' twist, so the shoulders and head stay
+		# square on.
 		for i in 3:
 			_turn_bone(_mb["chest%d" % i], 0.0, apart * HIP_TWIST * 0.33, apart * HIP_ROCK * 0.28)
 	if _sprinter and not _tail_bones.is_empty():
 		# The tail. Its curl into a turn passes down it joint by joint, each a little
-		# late. At a sprint it is also carried high and repeats what the hips are doing
-		# (read from the run clip, measured once), later and later towards the tip.
+		# late. At a sprint its root is raised so that it lies along the line of the
+		# back, it curls up towards the tip, and it repeats what the hips are doing (read
+		# from the run clip, measured once), later and later towards the tip.
 		var gait: Dictionary = model["gait"]
 		# (Only asked for while the run clip is playing: a player with no clip complains.)
 		var at := fposmod(_player.current_animation_position / float(gait["length"]), 1.0) if sprint > 0.01 else 0.0
@@ -1275,11 +1312,11 @@ func _pose_model(delta: float, alive: bool) -> void:
 			_tail_swing[i] = lerpf(_tail_swing[i], lead, 1.0 - exp(-float(TAIL_FOLLOW[i]) * delta))
 			lead = _tail_swing[i]
 			var yaw := _tail_swing[i] * TAIL_TURN
-			var lift := 0.0
+			var lift := float(TAIL_LIFT[i]) * pose + (tip * TAIL_CARRY if i == 0 else 0.0)
 			if sprint > 0.01:
 				var then := at - float(TAIL_LAG[i])
 				yaw -= _gait_at(gait["swing"], then) * float(TAIL_SWING[i]) * sprint
-				lift = (float(TAIL_LIFT[i]) - _gait_at(gait["bob"], then) * float(TAIL_FLICK[i])) * sprint
+				lift -= _gait_at(gait["bob"], then) * float(TAIL_FLICK[i]) * sprint
 			if absf(yaw) + absf(lift) > 0.0005:
 				# (The tail points backwards, so tipping the bone "down" raises it.)
 				_turn_bone(_tail_bones[i], -lift, yaw)
@@ -1289,17 +1326,17 @@ func _pose_model(delta: float, alive: bool) -> void:
 	var down := anim_head_down * live * (0.0 if _clip.begins_with("eat") else 1.0)
 	# At a sprint the neck reaches forward and low, and takes up the body's rise and fall
 	# so that the head runs level; it looks a little into a turn.
-	var stretch := crouch * 0.3 + SPRINT_REACH * sprint
+	var stretch := crouch * 0.3 + SPRINT_REACH * pose
 	var steady := clampf(rise * HEAD_STEADY, -0.2, 0.2)
 	ly += clampf(_turn_s * 0.09, -0.3, 0.3) * sprint
 	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch - steady * 0.5, ly * 0.3)
 	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 - steady * 0.5, ly * 0.3)
-	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
-	if _shot == "" and maxf(anim_bite, sprint * 0.22) > 0.02 and alive and not _jaw_open.is_empty():
+	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady + tip * HEAD_LEVEL, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
+	if _shot == "" and maxf(anim_bite, pose * 0.22) > 0.02 and alive and not _jaw_open.is_empty():
 		# A jaw the owner is holding open, between clips: part of the way to the roar's.
 		# (A raptor running flat out has its jaws a little parted.)
 		var jaw: int = _mb["jaw"]
-		var k := minf(maxf(anim_bite, sprint * 0.22), 1.0) * 0.7
+		var k := minf(maxf(anim_bite, pose * 0.22), 1.0) * 0.7
 		skeleton.set_bone_pose_position(jaw, skeleton.get_bone_pose_position(jaw).lerp(_jaw_open[0], k))
 		skeleton.set_bone_pose_rotation(jaw, skeleton.get_bone_pose_rotation(jaw).slerp(_jaw_open[1], k))
 	if hide_head and int(_mb["neck1"]) >= 0:
@@ -1364,6 +1401,11 @@ func _gait_at(wave: PackedFloat32Array, at: float) -> float:
 	var x := fposmod(at, 1.0) * wave.size()
 	var i := int(x) % wave.size()
 	return lerpf(wave[i], wave[(i + 1) % wave.size()], x - floorf(x))
+
+
+## The height of whichever foot is lower (the one on the ground, if either is).
+func _low_foot() -> float:
+	return minf(skeleton.get_bone_global_pose(_mb["foot_L"]).origin.y, skeleton.get_bone_global_pose(_mb["foot_R"]).origin.y)
 
 
 func _feet_height() -> float:

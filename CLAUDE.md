@@ -352,12 +352,31 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
     so `_turn_bone` with a negative pitch is what raises it.
   - The clip's own hip bounce is a centimetre at the model's size. `BOUND` triples
     the rise and adds little to the fall, when a foot is down.
-  - Judge it with `--view=gait` (stills, a minute) and `--view=chase` (a clip from
-    behind in the grass, four minutes for 84 frames). Seen from close behind, an
-    animal a few metres off the camera's line looks side-on; that is the lens, not a
-    fault. First tail was a stick wagging 45 degrees each way; it was calmed and
-    curved before he saw it. He has seen one clip: ask how the tail and the bound
-    read in play, and whether the T. rex should get a heavier version of the same.
+  - His verdict on the first clip, with a still of the film's raptor side on and a
+    second recording from the front: "I feel like the spine isn't quite right from
+    the jurassic park clip. the hips are higher and the tail is almost carrying that
+    line that the hips create." The first version ran low (a sprint crouch on top of
+    the clip's own, hips 0.61 m against 0.76 m at a walk), with a level back and the
+    tail kinked up 25 degrees from the rump. Now the legs are straighter
+    (`SPRINT_TALL`, hips 0.73 m), the body tips forward over the hips (`SPRINT_TIP`:
+    the pelvis is tipped and the thighs turned back by as much) and the tail's root
+    is raised into the same line (`TAIL_CARRY`), with only a curl towards its tip.
+    Measured: the back rises 15 degrees from shoulders to hips, the tail 18 degrees
+    from there and 28 at its end. Do not bring the sprint crouch or a kinked-up tail
+    back. The line eases in and out (`SPRINT_EASE`), because a leap or a bite ends
+    the sprint at once; what keeps time with the run clip (strides, bound, the hips'
+    sway, the tail's swing) still stops with the clip. Sent as a before-and-after
+    picture and a clip from the side, the front and behind.
+  - `--view=gait --measure` (headless, two seconds) prints those numbers. Use it to
+    set the line before taking any picture; a walk reads back -13, tail 5 and 11.
+  - Judge it with `--view=gait` (stills, a minute) and `--view=chase` (a clip from a
+    camera travelling with three raptors: behind, `--from=front`, or `--from=side
+    --bare`; three minutes for 60 frames). Seen from close behind, an animal a few
+    metres off the camera's line looks side-on; that is the lens, not a fault. The
+    grass is taller than a sprinting raptor's head, so the line only shows side on
+    with `--bare`. First tail was a stick wagging 45 degrees each way; it was calmed
+    before he saw it. Ask how the line, the tail and the bound read in play, and
+    whether the T. rex should get a heavier version of the same.
 - Not done yet: the other three theropods (could be new enemies); first-person claws
   from the model (still generated, coloured to match); the customiser's pattern and
   plumage on a model (ignored; pack raptors do get their own marking, see "The pack");
@@ -461,7 +480,11 @@ where the tuning tables are.
     seconds is about nine in ten, so the pack test starts one itself if none has
     happened; a wild Tyrannosaurus broke off the flank about one run in ten, so the
     test removes the animals that pick fights (with `removed.emit`, or the gun's
-    animal list is left holding freed nodes).
+    animal list is left holding freed nodes). The hunter's test failed "no raptor
+    looked where a shot went" about one run in six: the first round, meant to pass a
+    Gallimimus, sometimes hits it, and the pack is hunting from then on (only a
+    raptor that is following or holding looks). The test now calls the pack in and
+    lets one more round off before it judges.
 - Known risk: the scout runs about 10 m ahead and keeps lookout 13 to 20 m out, so prey
   (which take fright at 36 m) may notice the pack earlier than before.
 - Running agents side by side in one working tree works if their files do not overlap,

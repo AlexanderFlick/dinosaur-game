@@ -264,12 +264,15 @@ tools/launcher/             the Windows desktop launcher
   `scripts/dino/dino_body.gd`. `STRIDE_EASE` is how much of the speed comes from faster
   legs (lower is slower legs and longer strides) and `STRIDE_REACH` how much longer a
   stride may get; `KICK_UP` the fold of the trailing foot; `BOUND` how high the hips
-  bounce; `HIP_TWIST` and `HIP_ROCK` the hips' sway. The tail is five lists, one number
-  per joint from root to tip: `TAIL_LIFT` (how high it is carried, and how curved),
+  bounce; `HIP_TWIST` and `HIP_ROCK` the hips' sway. The line of the body is
+  `SPRINT_TALL` (how much straighter the legs are, which is how high the hips ride),
+  `SPRINT_TIP` (how far the body tips forward over the hips), `TAIL_CARRY` (how much
+  of that tip the tail is raised by: this is what keeps the tail on the line of the
+  back) and `SPRINT_REACH` and `HEAD_LEVEL` for the neck and head. The tail is lists
+  with one number per joint from root to tip: `TAIL_LIFT` (the curl towards its tip),
   `TAIL_SWING` (side to side), `TAIL_FLICK` (up and down), `TAIL_LAG` (how late each
-  joint is: bigger numbers make more of a wave) and `TAIL_TURN` for the curl into a
-  turn. `SPRINT_LOW`, `SPRINT_REACH` and `SPRINT_BANK` are how low it runs, how far the
-  neck reaches and how hard it leans. `SPRINTERS` is which species run this way.
+  joint is: bigger numbers make more of a wave), and `TAIL_TURN` for the curl into a
+  turn. `SPRINT_BANK` is how hard it leans. `SPRINTERS` is which species run this way.
 - **Jumping obstacles**: the `HOP_*` constants at the top of `scripts/dino/dino_agent.gd`
   (how tall a thing a raptor will jump, how fast it must be going, how keen each one is).
 - **Population**: `POPULATION` in `scripts/enemies/wildlife.gd`.
@@ -345,10 +348,12 @@ uses the generated animals and everything else works the same.
 - The raptor's sprint. The pack's run clip was made for about a third of the game's top
   speed, so played fast enough to keep up it was a blur of small steps. Above a canter
   the raptor model now runs the way film raptors do: the legs turn over more slowly and
-  reach further instead, the trailing foot folds up high behind, the hips bound, twist
-  and rock, the body drops and the neck stretches forward with the head held level, it
-  leans hard into turns, and the tail is carried high in a curve and whips from side to
-  side behind the hips, each joint a little later than the one before. All of it is
+  reach further instead, the trailing foot folds up high behind, and the hips bound,
+  twist and rock. The legs are straighter than in the clip, so the hips ride high, and
+  the body tips forward over them: seen from the side it is one rising line, from a low
+  head up the back to the hips and on along the tail, which curls up at its tip and
+  whips from side to side, each joint a little later than the one before. It leans
+  hard into turns. All of it is
   read off the clip's own legs, so it keeps time with the feet. It is the "the sprint"
   block at the top of `scripts/dino/dino_body.gd` and "A raptor at a sprint" in
   `_pose_model()`. The other animals and the generated raptor run as before.
@@ -472,9 +477,12 @@ switches the voice off.
 - **The raptor's run**: `--dinos=C:/tmp/pics --view=gait` on the gallery runs one raptor
   on the spot on bare ground and takes eight pictures through the stride (`--from=back`,
   `quarter` or `front` for the other sides, `--speed=11` for another pace, `--turn=2`
-  for a turn, `--fov=20` to come closer). `--view=chase --frames=84`, run with
-  `--fixed-fps 24`, films three raptors sprinting away through the grass from just
-  behind them.
+  for a turn, `--fov=20` to come closer), and prints the line of the body: how steeply
+  the back and the tail rise and how high the hips and head are. With `--measure` it
+  prints that and takes no pictures, so it runs with `--headless` in a few seconds.
+  `--view=chase --frames=84`, run with `--fixed-fps 24`, films three raptors sprinting
+  through the grass from a camera travelling just behind them (`--from=front` from
+  ahead, `--from=side` from beside them, `--bare` without the grass).
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at

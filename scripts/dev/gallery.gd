@@ -499,24 +499,58 @@ func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
 		await get_tree().process_frame
 	for i in 30:
 		body.animate(1.0 / 60.0)
-	for f in frames:
-		for i in 5:
+	# --measure takes no pictures (so it runs headless, in seconds) and only prints the
+	# line of the body, averaged over two strides.
+	var measure := args.has("measure")
+	var line := [0.0, 0.0, 0.0, 0.0, 0.0]
+	var steps := 0
+	for f in (44 if measure else frames):
+		for i in (1 if measure else 5):
 			body.animate(1.0 / 60.0)
+			var got := _body_line(body)
+			for k in line.size():
+				line[k] += got[k]
+			steps += 1
+		if measure:
+			continue
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(dir.path_join("gait_%03d.png" % f))
-	print("shot gait x", frames)
+	print("shot gait x", 0 if measure else frames)
+	print("gait line: back rises %.1f deg from shoulders to hips, tail %.1f deg near the hips and %.1f deg at its end, hips %.2f m and head %.2f m above the feet" % [line[0] / steps, line[1] / steps, line[2] / steps, line[3] / steps, line[4] / steps])
 	_focus_off = Vector3.ZERO
 	body.queue_free()
 
 
-## --view=chase: three raptors sprint away through the grass, weaving round whatever is
-## in their way, filmed from just behind them at 24 frames a second (so run it with
-## --fixed-fps 24). --frames=<n>, --speed=<m/s>, --fov=<degrees>.
+## The line of a model's body, side on: how steeply the back rises from the shoulders to
+## the hips and the tail from there on (degrees, rising towards the tail), and how high
+## the hips and the head are above the lower foot (metres, at the game's size).
+func _body_line(body: DinoBody) -> Array:
+	var sk := body.skeleton
+	if sk == null or sk.find_bone("Tail_6") < 0:
+		return [0.0, 0.0, 0.0, 0.0, 0.0]
+	var at := func(bone_name: String) -> Vector3:
+		return (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(bone_name))).origin
+	var ahead := -body.global_basis.z
+	var slope := func(front: Vector3, rear: Vector3) -> float:
+		return rad_to_deg(atan2(rear.y - front.y, (front - rear).dot(ahead)))
+	var feet := minf(at.call("Leg_Base.L").y, at.call("Leg_Base.R").y)
+	return [slope.call(at.call("Neck_1"), at.call("Spine")), slope.call(at.call("Tail"), at.call("Tail_3")),
+		slope.call(at.call("Tail_3"), at.call("Tail_6")), at.call("Spine").y - feet, at.call("Head").y - feet]
+
+
+## --view=chase: three raptors sprint through the grass, weaving round whatever is in
+## their way, filmed by a camera travelling with them at 24 frames a second (so run it
+## with --fixed-fps 24): from just behind, or with --from=front from ahead and low, or
+## with --from=side from beside them. --bare takes the grass away, to see the legs.
+## --frames=<n>, --speed=<m/s>, --fov=<degrees>.
 func _shoot_chase(dir: String, origin: Vector3) -> void:
 	var args := _args()
 	var frames := int(args.get("frames", "72"))
 	var pace := float(args.get("speed", "16"))
+	var view := String(args.get("from", "back"))
+	if args.has("bare"):
+		_focus_off = Vector3(400.0, 0.0, 400.0)
 	var spec := Species.by_id("raptor")
 	# The clearest, most level straight line near the start.
 	var far := pace * frames / 24.0 + 40.0
@@ -583,10 +617,22 @@ func _shoot_chase(dir: String, origin: Vector3) -> void:
 		var middle := (spots[0] + spots[1] + spots[2]) / 3.0
 		var along := (middle - from).dot(ahead)
 		var seat := from + ahead * (along - 9.0) + right * 0.3
-		cam_y = lerpf(cam_y, terrain.height_at(seat.x, seat.z) + 2.1, 0.12)
-		cam.position = Vector3(seat.x, cam_y, seat.z)
+		var eye := 2.1
 		var aim := from + ahead * (along + 4.0) + right * 0.2
-		cam.look_at(Vector3(aim.x, lerpf(middle.y, cam_y - 2.0, 0.5) + 1.3, aim.z), Vector3.UP)
+		var aim_up := 1.3
+		if view == "front":
+			seat = from + ahead * (along + 7.0) + right * 1.8
+			eye = 1.3
+			aim = from + ahead * (along - 1.0)
+			aim_up = 0.75
+		elif view == "side":
+			seat = from + ahead * (along + 0.6) + right * 9.5
+			eye = 1.1
+			aim = from + ahead * (along - 0.4)
+			aim_up = 0.7
+		cam_y = lerpf(cam_y, terrain.height_at(seat.x, seat.z) + eye, 0.12)
+		cam.position = Vector3(seat.x, cam_y, seat.z)
+		cam.look_at(Vector3(aim.x, lerpf(middle.y, cam_y - eye, 0.5) + aim_up, aim.z), Vector3.UP)
 		if f < 48:
 			if f % 8 == 0:
 				await get_tree().process_frame
@@ -595,6 +641,7 @@ func _shoot_chase(dir: String, origin: Vector3) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(dir.path_join("chase_%03d.png" % (f - 48)))
 	print("shot chase x", frames)
+	_focus_off = Vector3.ZERO
 	for body in runners:
 		body.queue_free()
 

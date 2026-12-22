@@ -602,6 +602,13 @@ func _finish() -> void:
 			_failures.append("only %d animals were given a nerve" % int(report["animals"]))
 		if int(report["staggers"]) < 1:
 			_failures.append("rounds into the Tyrannosaurus's head never staggered it")
+		if PackMember.snap_count < 1 and Game.pack != null:
+			# Whether any raptor was free to look when a round went off is chance: about
+			# one run in six, the first round hits the Gallimimus it was meant to pass and
+			# the pack is hunting from then on. So call them in and let one more off.
+			Game.pack.recall()
+			var muzzle := _hunter.camera.global_position
+			_hunter.gun_fired(muzzle, muzzle + _hunter.flat_look() * 30.0)
 		print("AUTOTEST pack and the rifle: heads turned to a shot %d times" % PackMember.snap_count)
 		if PackMember.snap_count < 1:
 			_failures.append("no raptor looked where a shot went")
