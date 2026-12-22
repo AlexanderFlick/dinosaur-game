@@ -497,13 +497,17 @@ func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
 	cam.look_at(spot + Vector3(0.0, tall * 0.5, 0.0), Vector3.UP)
 	for i in 8:
 		await get_tree().process_frame
-	for i in 30:
+	# (Two seconds of running first: the head's hold takes a moment to settle.)
+	for i in 120:
 		body.animate(1.0 / 60.0)
 	# --measure takes no pictures (so it runs headless, in seconds) and only prints the
 	# line of the body, averaged over two strides.
 	var measure := args.has("measure")
 	var line := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var steps := 0
+	# How far the head and the hips travel (up and down, and side to side) in that time.
+	var low := {"Head": Vector2(INF, INF), "Spine": Vector2(INF, INF)}
+	var high := {"Head": Vector2(-INF, -INF), "Spine": Vector2(-INF, -INF)}
 	for f in (44 if measure else frames):
 		for i in (1 if measure else 5):
 			body.animate(1.0 / 60.0)
@@ -511,12 +515,19 @@ func _shoot_gait(dir: String, spot: Vector3, spec: Dictionary) -> void:
 			for k in line.size():
 				line[k] += got[k]
 			steps += 1
+			for part: String in ["Head", "Spine"]:
+				var p: Vector3 = body.skeleton.global_transform * body.skeleton.get_bone_global_pose(body.skeleton.find_bone(part)).origin
+				low[part] = Vector2(minf(low[part].x, p.y), minf(low[part].y, p.z))
+				high[part] = Vector2(maxf(high[part].x, p.y), maxf(high[part].y, p.z))
 		if measure:
 			continue
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(dir.path_join("gait_%03d.png" % f))
 	print("shot gait x", 0 if measure else frames)
+	print("gait travel: head %.1f cm up and down and %.1f cm side to side, hips %.1f cm and %.1f cm" % [
+		(high["Head"].x - low["Head"].x) * 100.0, (high["Head"].y - low["Head"].y) * 100.0,
+		(high["Spine"].x - low["Spine"].x) * 100.0, (high["Spine"].y - low["Spine"].y) * 100.0])
 	print("gait line: back rises %.1f deg from shoulders to hips, tail %.1f deg near the hips and %.1f deg at its end, hips %.2f m and head %.2f m above the feet, neck rises %.1f deg to the head, snout %.1f deg above level" % [line[0] / steps, line[1] / steps, line[2] / steps, line[3] / steps, line[4] / steps, line[5] / steps, line[6] / steps])
 	_focus_off = Vector3.ZERO
 	body.queue_free()

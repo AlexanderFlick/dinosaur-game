@@ -151,7 +151,7 @@ func _make_player(hunter: bool) -> RaptorPlayer:
 	world.add_child(p)
 	p.setup(terrain)
 	if p is HunterPlayer:
-		(p as HunterPlayer).set_sun(atmosphere.sun)
+		(p as HunterPlayer).set_air(atmosphere)
 	return p
 
 

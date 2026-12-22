@@ -167,6 +167,11 @@ it in the menu under Settings, "Play as" (the hunt starts again), or start with
   wake behind each round, impacts, dropped magazines, hit markers, and its own
   synthesised sounds. `gun/README.md` says what came from the lab and what was changed.
 - **Its sounds are on** even though the rest of the game's sound is off.
+- **Its light is the scene's.** The rifle and your arms are drawn apart from the world,
+  so they are given the world's light: its sun, its sky, its ambient light, its exposure
+  and its colour grade, whatever the mood. At dusk the rifle is dark and red, by
+  moonlight blue. If it is too dark to read in the dimmer moods, `fill` under
+  `view.look` in `gun/data/weapons.json` is a light that only reaches the gun.
 - **The pack** follows you as it follows a raptor, creeps when you crouch, and goes for
   whatever you shoot. F, G and X are the same go, flank and hold orders; Q calls it
   back. A flank suits the rifle: the pack waits beyond the animal while you line up
@@ -269,7 +274,11 @@ tools/launcher/             the Windows desktop launcher
   `SPRINT_TIP` (how far the body tips forward over the hips: a little), `TAIL_CARRY`
   (how much of that tip the tail is raised by: this is what keeps the tail on the line
   of the back), `NECK_UP` (how far the neck is raised, which is how high the head is
-  carried) and `SNOUT_LEVEL` (where the snout is held pointing). The tail is lists
+  carried) and `SNOUT_LEVEL` (where the snout is held pointing). The head's hold is
+  `HEAD_FOLLOW` (lower is steadier, and slower to go with a real change), `HEAD_REACH`
+  (how far the neck may bend for it) and `SEESAW_MOST` (how far the trunk may tip to
+  keep the shoulders still); `HEAD_HOLD_EASE` is how fast it lets go for a leap or a
+  bite. The tail is lists
   with one number per joint from root to tip: `TAIL_LIFT` (the curl towards its tip),
   `TAIL_SWING` (side to side), `TAIL_FLICK` (up and down), `TAIL_LAG` (how late each
   joint is: bigger numbers make more of a wave), and `TAIL_TURN` for the curl into a
@@ -351,11 +360,13 @@ uses the generated animals and everything else works the same.
   the raptor model now runs the way film raptors do: the legs turn over more slowly and
   reach further instead, and the trailing foot folds up high behind. The body is
   carried like a running bird's: the legs are straighter than in the clip, so the hips
-  ride high; the trunk stays close to level and steady over them while the legs do the
-  work; the neck rises in a curve to a head held above the back, which stays level
-  whatever the body does; and the tail carries the line of the back on behind, rising
-  gently, and whips from side to side, each joint a little later than the one before.
-  It leans
+  ride high; the trunk stays close to level; the neck rises in a curve to a head held
+  above the back; and the tail carries the line of the back on behind, rising gently,
+  and whips from side to side, each joint a little later than the one before. The hips
+  bound, twist and rock, and the head does not: at any pace, the head keeps its place
+  and stays level while the body works under it (the trunk seesaws over the hips and
+  the neck gives), the way a bird's does. A glance or a turn of the head still reads at
+  once, because it is put on after the hold. It leans
   hard into turns. All of it is
   read off the clip's own legs, so it keeps time with the feet. It is the "the sprint"
   block at the top of `scripts/dino/dino_body.gd` and "A raptor at a sprint" in
@@ -481,11 +492,15 @@ switches the voice off.
   on the spot on bare ground and takes eight pictures through the stride (`--from=back`,
   `quarter` or `front` for the other sides, `--speed=11` for another pace, `--turn=2`
   for a turn, `--fov=20` to come closer), and prints the line of the body: how steeply
-  the back and the tail rise and how high the hips and head are. With `--measure` it
-  prints that and takes no pictures, so it runs with `--headless` in a few seconds.
+  the back and the tail rise and how high the hips and head are, and how far the head
+  and the hips travel through the stride. With `--measure` it prints those and takes no
+  pictures, so it runs with `--headless` in a few seconds.
   `--view=chase --frames=84`, run with `--fixed-fps 24`, films three raptors sprinting
   through the grass from a camera travelling just behind them (`--from=front` from
   ahead, `--from=side` from beside them, `--bare` without the grass).
+- **The rifle's light**: `-- --autotest=C:/tmp/shots --hunter --gunlight` (the .NET
+  edition, with a window) photographs the rifle in the hunter's hands under each mood
+  in turn and quits. It tests nothing; it is for looking.
 - **Draw cost**: `--perf` on the gallery, described under
   [What gets drawn](#what-gets-drawn). `--perf=C:/tmp/perf` also saves the eight views.
 - **Tree line-up**: `--trees=C:/tmp/trees` on the gallery renders every scanned tree at

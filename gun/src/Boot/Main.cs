@@ -115,6 +115,9 @@ public partial class Main : Node
     /// <summary>The world's sun, so the gun is lit as the world is.</summary>
     public void SetSun(DirectionalLight3D sun) => Arena.Sun = sun;
 
+    /// <summary>The world's air (its environment), so the gun takes its sky, ambient light, exposure and colour grade.</summary>
+    public void SetAir(Godot.Environment air) => Arena.Air = air;
+
     /// <summary>The game's own mouse settings, on top of the gun's sensitivity.</summary>
     public void SetLook(float scale, bool invertY)
     {

@@ -103,10 +103,14 @@ func setup(p_terrain: Terrain) -> void:
 	_apply_settings()
 
 
-## The sun the gun is lit by (the sky's own, so the rifle sits in the same light).
-func set_sun(sun: DirectionalLight3D) -> void:
+## The world's light, for the gun, which is drawn apart from the world: its sun, and
+## the rest of its air (the sky, the ambient light, the exposure and the colour grade,
+## which the gun reads from the world's environment every frame), so the rifle sits in
+## the same light as everything round it whatever the mood.
+func set_air(atmosphere: Atmosphere) -> void:
 	if gun != null:
-		gun.SetSun(sun)
+		gun.SetSun(atmosphere.sun)
+		gun.SetAir(atmosphere.env)
 
 
 func apply_profile() -> void:

@@ -35,7 +35,11 @@ sounds/    recordings a sound recipe can play; local/ is git-ignored (see sounds
   `gun_hit` (hurt it), `gun_splash`, `gun_fired`, `gun_toast`.
 - The gun finds the ground, trunks and rocks itself (a physics ray on the world's layer) and the water's surface.
 - The eye (`src/Players/Eye.cs`) is the game's camera while the gun is carried. The gun is drawn in its own viewport
-  over the world, lit by the game's sun.
+  over the world, so none of the world's light reaches it unless it is brought over. It is lit by the game's sun and
+  by the rest of the game's air: `GunView.Air()` follows the world's environment every frame, taking its sky (for
+  the gun's reflections and ambient light), its ambient light, its exposure and tone curve and its colour grade, and
+  tints the gun's fill light with the colour of the world's shade. Under a red dusk the rifle is red and dark, under
+  the moon it is blue. In the lab, which gives no air, the gun keeps the fixed light it was tuned in.
 - `src/Enemies/Animals.cs` gives every wild animal one of the lab's brains (`rules/Enemies/EnemyBrain.cs`) with its
   species' block of `data/animals.json`. The brain is held still: the animal moves, grazes and attacks by the game's
   own AI. It is used for what it does about gunfire. It hears near misses, hits and its own kind dying through its
@@ -64,7 +68,8 @@ rebuild them in the lab and copy `models/` over.
 | `src/Enemies/Animals.cs` | new: the reactions' plumbing, which in the lab is part of its Director and Enemy nodes |
 | `data/animals.json` | new: nerve and reactions for this game's species, in the lab's format |
 | `src/Players/Pawn.cs` | new: the aim only (the body is the game's) |
-| `src/World/Arena.cs` | new: holds the sun for the gun's light |
+| `src/World/Arena.cs` | new: holds the sun and the world's environment for the gun's light |
+| `src/Weapons/GunView.cs` | `Air()`: the gun follows the world's sky, ambient light, exposure and colour grade (the lab has one fixed light) |
 | `src/Boot/Support.cs` | data and sounds under `res://gun/`; settings in `user://gun_settings.json`, falling back to the lab's own settings file when it is on the machine; the lab's launch options and enemy helpers removed |
 | `src/Boot/Keys.cs` | only the gun's actions (the game has its own for moving) |
 | `src/Players/Eye.cs` | follows the game's body; the view sinks when the player dies; sees further |
@@ -73,7 +78,7 @@ rebuild them in the lab and copy `models/` over.
 | `src/Ui/Hud.cs` | the gun's part only: crosshair, hit markers, damage arcs, ammo, the reaction feed |
 | `src/Sound/Sfx.cs`, `src/Weapons/GunSkins.cs` | paths under `res://gun/` |
 
-`GunView.cs`, `ArmsRig.cs`, `Impacts.cs`, `BulletTraces.cs`, `CrosshairPainter.cs`, the four gun data files and every
+`ArmsRig.cs`, `Impacts.cs`, `BulletTraces.cs`, `CrosshairPainter.cs`, the four gun data files and every
 other rules file (`rules/Enemies` among them) are as they are in the lab.
 
 ## Bringing a newer gun over

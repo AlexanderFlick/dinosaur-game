@@ -84,6 +84,9 @@ func _ready() -> void:
 		a.died.connect(func(_a: DinoAgent, _k: Node3D) -> void: _kills += 1)
 	if player is HunterPlayer:
 		_hunter = player
+		if OS.get_cmdline_user_args().has("--gunlight"):
+			_gunlight_plan()
+			return
 		_hunter_plan()
 		return
 	if main.get("_mode_forced") and OS.get_cmdline_user_args().has("--hunter"):
@@ -232,6 +235,17 @@ func _hunter_plan() -> void:
 				Input.action_release(a)
 			_finish()],
 	]
+
+
+## --hunter --gunlight, with a folder for the pictures: the rifle in the hunter's hands
+## under each mood in turn, to see that its light is the scene's. Nothing is tested.
+func _gunlight_plan() -> void:
+	var atm := main.get("atmosphere") as Atmosphere
+	_plan = []
+	for i in Atmosphere.MOODS.size():
+		_plan.append([0.5 + i * 1.5, func() -> void: atm.set_mood(i, 0.0)])
+		_plan.append([0.5 + i * 1.5 + 1.35, func() -> void: _shot("gun_mood_%d" % i)])
+	_plan.append([0.6 + Atmosphere.MOODS.size() * 1.5, func() -> void: get_tree().quit()])
 
 
 ## The pack's manners: what it does about the player standing, staring and running.

@@ -184,6 +184,26 @@ hunter" says how it plays and where to tune it. Read both before touching it.
   of the sprint (see "Dinosaur models"): the legs turn slower than the ground speed
   asks and the strides are longer, so the feet slide a little, mostly hidden in the
   grass. Raptor mode's speed, which he said makes sense, was not changed.
+- The gun's light (21 Dec 2026): "can you have my gun's lighting match that of the
+  scenes?" The gun is drawn in a viewport of its own with its own environment, and
+  followed only the world's sun: its sky, ambient light and tone curve were the lab's
+  fixed daylight, so the rifle and arms were the same grey and tan in every mood. Now
+  `GunView.Air()` follows the world's environment every frame (`HunterPlayer.set_air`
+  hands over `Atmosphere.env` and its sun): the gun's environment uses the world's own
+  `Sky` resource, and copies its ambient light, exposure, tone mapper and colour grade;
+  the fill takes the shade's colour and falls off with the sun. Not copied: glow, fog.
+  - Sharing the sky between two views only works because the gun's sun is the same as
+    the world's in everything the sky shader sees (direction, colour, energy, angular
+    size) and the fill is `LightOnly`: the engine redoes a sky's reflections when the
+    directional lights it is drawn with differ from the last view's. Do not give the
+    gun's view another sky-affecting light. This was reasoned from the engine's
+    source, not measured; if the frame rate falls as the hunter, look here first.
+  - A first version gave the gun a plain two-colour sky in the mood's colours: its
+    lit-from-below ground made the gun brighter than anything beside it.
+  - The honest result is a dark rifle in the dim moods (Ember dusk, Storm light): a
+    black gun in dim light. He has seen a before-and-after picture, not played it.
+    If he wants it easier to read, `view.look.fill` in `weapons.json` is the knob.
+  - `--autotest=<dir> --hunter --gunlight` takes one picture per mood (four minutes).
 - Not done, and not to be started unasked: a body and shadow for the hunter; friendly
   fire; cover for animals; sounds for the reactions (the animals are silent); the
   lab's camera lens; more guns.
@@ -381,6 +401,25 @@ recipe and `tools/dinos/` the scripts. The raptor and the T. rex are in.
     `HIP_ROCK` and `BOUND` turned down). Head 0.82 m against hips 0.72 m. The picture
     is reference only, like the recordings. The model's head is bigger and its neck
     and legs shorter than that animal's; posing cannot change that.
+  - Then: "can the body move but the head stay the same position? kinda gyroscopic
+    in a way? In the movie, it allowed the velociraptors to be a little expressive in
+    a way." Built for the raptor model at every travelling pace (`_hold_head`): the
+    head's place and attitude follow where the body carries them only slowly
+    (`HEAD_FOLLOW`), the neck's two joints are turned to put the head there, roll is
+    taken out altogether, and the look (a glance, a turn of the head) is put on after,
+    so it is not smoothed. It lets go for a leap, a pounce, any one-shot clip and
+    standing still. Measured at a sprint: the hips travel 18 cm up and down, the head
+    under 2 cm; at a walk 10 cm and 3 cm. The body's bounce and sway went back up to
+    what they were before the bird-like pass (`BOUND` 2, `HIP_TWIST` 0.1, `HIP_ROCK`
+    0.085), since the head no longer goes with them.
+    - The neck is 29 cm long at game size and could take up only half the bounce on
+      its own, so the trunk seesaws over the hips to keep the shoulders where they
+      were (`_hold_shoulders`): the rump bobs, the chest does not.
+    - The hips' twist used to be turned back along the chest, which swung the whole
+      trunk and carried the head 20 cm from side to side. It is turned back at the
+      waist (`Spine_1`) now.
+    - Not built: anything the head does of its own accord (cocking it, a look held
+      on the player while the body turns). Offered to him as the next step.
   - The jaw: the model's rest pose has the mouth open (the roar is nearly the rest
     pose); shut is about 13 degrees from rest, which is where walk, trot and idle
     hold it, and the run clip opens it 4 degrees at most. The teeth show even when

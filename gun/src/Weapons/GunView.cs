@@ -33,6 +33,11 @@ public partial class GunView : CanvasLayer
     private DirectionalLight3D _sun = null!, _fill = null!;
     /// <summary>The look last applied (weapons.json view.look; a data reload brings a new one).</summary>
     private GunLookConfig? _look;
+    /// <summary>The world's sky, once the gun has taken it for its own reflections and ambient light (<see cref="Air"/>).</summary>
+    private Sky? _worldSky;
+    /// <summary>The fill light's colour and the sun's strength in the lab, where the gun's look was tuned.</summary>
+    private static readonly Color LabFill = new(1.0f, 0.95f, 0.88f);
+    private const float LabSun = 1.15f;
     /// <summary>Whether the head has gone with this reload's flick yet.</summary>
     private bool _flickHeadDone;
     private TextureRect _picture = null!;
@@ -205,7 +210,7 @@ public partial class GunView : CanvasLayer
             Layers = RenderBit,
             LightCullMask = RenderBit,
             LightEnergy = 0.35f,
-            LightColor = new Color(1.0f, 0.95f, 0.88f),
+            LightColor = LabFill,
             ShadowEnabled = false,
             RotationDegrees = new Vector3(-35, 25, 0),
         };
@@ -317,15 +322,70 @@ public partial class GunView : CanvasLayer
             _sun.LightEnergy = sun.LightEnergy;
             _sun.Visible = sun.Visible;
         }
+        Air(look);
         if (ReferenceEquals(look, _look)) return;
         _look = look;
-        _fill.LightEnergy = look.Fill;
         _fill.Visible = look.Fill > 0;
         _sun.ShadowEnabled = look.Shadows;
         _sun.ShadowBlur = look.ShadowSoftness;
         _environment.SsaoEnabled = look.Occlusion > 0;
         _environment.SsaoIntensity = 1.6f * look.Occlusion;
         _skin.Look(look);
+    }
+
+    /// <summary>
+    /// The rest of the world's light, where the world gives its air (the lab's Range has one fixed daylight and gives none,
+    /// and there the gun keeps the light it was tuned in). The gun is drawn in a viewport of its own, so none of the
+    /// world's air reaches it unless it is brought over: without this the rifle and the arms were the same daylight grey
+    /// and tan under a red dusk, a blue night and a white mist.
+    /// </summary>
+    /// <remarks>
+    /// Followed every frame, as the sun is, because the world's mood drifts. The ambient light (how much, what colour,
+    /// how much of it from the sky), the exposure and tone curve, and the colour grade are the world's own numbers, and
+    /// the sky the gun is lit by and reflects is the world's own sky, so the gun comes out of the same pipeline as the
+    /// grass beside it. The fill takes the colour of the world's shade and falls off with the sun: at its lab strength
+    /// under a moon it would be the brightest light on the gun.
+    /// <para>
+    /// Sharing the sky: a sky's reflections are worked out again whenever the suns it is drawn with change, and the
+    /// engine compares them with whichever view was drawn last. The world's view has the world's sun and the gun's view
+    /// has the gun's, so the gun's sun is made the same in every way the sky can see (direction, colour, strength and
+    /// size) and the fill is kept out of the sky; otherwise the two views would each redo the sky every frame.
+    /// </para>
+    /// </remarks>
+    private void Air(GunLookConfig look)
+    {
+        if (Main.I.Arena is not { Air: { } air } arena)
+        {
+            _fill.LightEnergy = look.Fill;
+            return;
+        }
+        if (air.Sky is { } sky && !ReferenceEquals(sky, _worldSky))
+        {
+            _worldSky = sky;
+            _environment.Sky = sky;
+            _fill.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
+            _sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightAndSky;
+        }
+        if (arena.Sun is { } sun && _sun.LightAngularDistance != sun.LightAngularDistance) _sun.LightAngularDistance = sun.LightAngularDistance;
+        if (_environment.AmbientLightEnergy != air.AmbientLightEnergy) _environment.AmbientLightEnergy = air.AmbientLightEnergy;
+        if (_environment.AmbientLightColor != air.AmbientLightColor) _environment.AmbientLightColor = air.AmbientLightColor;
+        if (_environment.AmbientLightSkyContribution != air.AmbientLightSkyContribution) _environment.AmbientLightSkyContribution = air.AmbientLightSkyContribution;
+        if (_environment.TonemapMode != air.TonemapMode) _environment.TonemapMode = air.TonemapMode;
+        if (_environment.TonemapExposure != air.TonemapExposure) _environment.TonemapExposure = air.TonemapExposure;
+        if (_environment.TonemapWhite != air.TonemapWhite) _environment.TonemapWhite = air.TonemapWhite;
+        if (_environment.AdjustmentEnabled != air.AdjustmentEnabled) _environment.AdjustmentEnabled = air.AdjustmentEnabled;
+        if (_environment.AdjustmentBrightness != air.AdjustmentBrightness) _environment.AdjustmentBrightness = air.AdjustmentBrightness;
+        if (_environment.AdjustmentContrast != air.AdjustmentContrast) _environment.AdjustmentContrast = air.AdjustmentContrast;
+        if (_environment.AdjustmentSaturation != air.AdjustmentSaturation) _environment.AdjustmentSaturation = air.AdjustmentSaturation;
+        if (_environment.AdjustmentColorCorrection != air.AdjustmentColorCorrection) _environment.AdjustmentColorCorrection = air.AdjustmentColorCorrection;
+
+        var shade = air.AmbientLightColor;
+        float most = Mathf.Max(shade.R, Mathf.Max(shade.G, shade.B));
+        var tint = most > 0.001f ? new Color(shade.R / most, shade.G / most, shade.B / most) : LabFill;
+        var colour = LabFill.Lerp(tint, 0.75f);
+        if (_fill.LightColor != colour) _fill.LightColor = colour;
+        float sunShare = arena.Sun is { } key ? Mathf.Clamp(key.LightEnergy / LabSun, 0.35f, 1f) : 1f;
+        _fill.LightEnergy = look.Fill * sunShare;
     }
 
     /// <summary>A bright warm-white horizon, a softer top and a dark ground: what a rifle's metal shows its tint best in.</summary>

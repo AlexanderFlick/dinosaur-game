@@ -58,7 +58,7 @@ const REST_RATE := 1.2
 # How a raptor model runs flat out (see "A raptor at a sprint" in _pose_model). The
 # clip on its own was made for a third of the game's speed, so played to keep up it
 # was a blur of little steps. These turn it into the run of the films: long strides,
-# the hips rocking and the tail swinging behind, the body low and the head steady.
+# the hips rocking and the tail swinging behind, the body level and the head held still.
 
 ## Which species run this way.
 const SPRINTERS := ["raptor"]
@@ -72,14 +72,11 @@ const KICK_UP := 0.34
 ## How much further the hips rise than in the clip (0 = as animated, 2 = three times
 ## as far), and how much of that they also sink at the bottom of a stride: less, because
 ## that is when a foot is on the ground and would go through it.
-const BOUND := 1.3
+const BOUND := 2.0
 const BOUND_SINK := 0.35
-## How much of that rise and fall the neck takes out, so that the head runs level
-## (radians per metre at the model's own size: about one over the neck's length).
-const HEAD_STEADY := 3.2
 ## How far the hips twist and rock with the legs (radians per radian the thighs are apart).
-const HIP_TWIST := 0.06
-const HIP_ROCK := 0.05
+const HIP_TWIST := 0.1
+const HIP_ROCK := 0.085
 ## How far the body tips forward over the hips at a sprint (radians). A little: the
 ## body is carried like a running bird's, close to level, with the hips its high point
 ## and the tail carrying the line of the back on behind them. TAIL_CARRY is how much of
@@ -92,6 +89,20 @@ const TAIL_CARRY := 0.5
 ## bird's head stays put while its body works.
 const NECK_UP := 0.8
 const SNOUT_LEVEL := -0.03
+## The head's hold. On the move the head keeps its place and stays level while the body
+## bounces, rocks and twists under it, as a bird's does: the neck gives, the head does
+## not. HEAD_FOLLOW is how fast the held place follows where the body would carry the
+## head (per second: lower is steadier, and slower to go with a real change such as a
+## turn or a rise in the ground). HEAD_HOLD_EASE is how fast the hold comes on and lets
+## go (it lets go for a leap, a bite, a roar and when the animal stops), and HEAD_REACH
+## the most each joint of the neck may turn to keep the head there (radians).
+const HEAD_FOLLOW := 2.0
+const HEAD_HOLD_EASE := 6.0
+const HEAD_REACH := 0.45
+## The neck is too short to take up the body's whole bounce, so the trunk helps: it
+## seesaws over the hips, which rise and fall while the shoulders stay where they were.
+## The most it may tip either way (radians).
+const SEESAW_MOST := 0.25
 ## How much straighter the legs are than in the run clip, which runs in a crouch: this
 ## is what puts the hips up high (0 = as the clip has them).
 const SPRINT_TALL := 0.7
@@ -159,6 +170,14 @@ var _cadence := 1.0
 var _jaw_open: Array = []
 var _fp_align := Basis.IDENTITY
 var _snout_local := Vector3.BACK
+var _left_local := Vector3.RIGHT
+# The head's hold: how much it is on, and the place and attitude held (in the
+# skeleton's space, so they travel with the animal).
+var _hold := 0.0
+var _hold_set := false
+var _hold_pos := Vector3.ZERO
+var _hold_rot := Quaternion.IDENTITY
+var _shoulder_y := 0.0
 var _fp_anchor := Vector3.ZERO
 # Resting on a model: the pose it is in (as anim_rest), and the clip taking it there.
 var _rest_pose := 0
@@ -923,8 +942,7 @@ func _build_model(shadow_only: bool) -> void:
 	_stride = 1.0
 	if _wants_sprint:
 		_mb["pelvis"] = skeleton.find_bone("Spine")
-		for i in 3:
-			_mb["chest%d" % i] = skeleton.find_bone("Spine_%d" % (i + 2))
+		_mb["waist"] = skeleton.find_bone("Spine_1")
 		_tail_bones = PackedInt32Array()
 		for bone_name: String in ["Tail", "Tail_1", "Tail_2", "Tail_3", "Tail_4", "Tail_5", "Tail_6"]:
 			_tail_bones.append(skeleton.find_bone(bone_name))
@@ -937,6 +955,9 @@ func _build_model(shadow_only: bool) -> void:
 	_fp_align = Basis(Vector3.UP, PI).inverse() * head_rest.basis.orthonormalized()
 	# (Which way the snout points, as the head bone sees it: the models face +Z.)
 	_snout_local = head_rest.basis.orthonormalized().inverse() * Vector3(0.0, 0.0, 1.0)
+	_left_local = head_rest.basis.orthonormalized().inverse() * Vector3(1.0, 0.0, 0.0)
+	_hold = 0.0
+	_hold_set = false
 	_fp_anchor = head_rest.affine_inverse() * (head_rest.origin + FP_EYE / _model_scale)
 	_clip = ""
 	_shot = ""
@@ -1256,7 +1277,6 @@ func _pose_model(delta: float, alive: bool) -> void:
 	# this frame (how far each thigh is ahead of or behind its middle place), so it
 	# keeps time with the feet whatever the clip is doing.
 	var apart := 0.0
-	var rise := 0.0
 	var tip := SPRINT_TIP * pose
 	if sprint > 0.01:
 		var gait: Dictionary = model["gait"]
@@ -1276,9 +1296,7 @@ func _pose_model(delta: float, alive: bool) -> void:
 		# The bound: the hips rise and fall further than the clip has them.
 		var base := skeleton.get_bone_global_pose(_mb["base"])
 		var up := (base.origin.y - float(gait["hip_y"])) * sprint
-		var more := up * BOUND * (1.0 if up > 0.0 else BOUND_SINK)
-		rise = up + more
-		base.origin.y += more
+		base.origin.y += up * BOUND * (1.0 if up > 0.0 else BOUND_SINK)
 		skeleton.set_bone_global_pose(_mb["base"], base)
 	if pose > 0.01:
 		# The line of the body. The legs are straighter than the clip has them, so the
@@ -1299,10 +1317,11 @@ func _pose_model(delta: float, alive: bool) -> void:
 		var base := skeleton.get_bone_global_pose(_mb["base"])
 		base.origin.y -= _low_foot() - stood
 		skeleton.set_bone_global_pose(_mb["base"], base)
-		# The chest turns back against the hips' twist, so the shoulders and head stay
-		# square on.
-		for i in 3:
-			_turn_bone(_mb["chest%d" % i], 0.0, apart * HIP_TWIST * 0.33, apart * HIP_ROCK * 0.28)
+		# The waist turns back against the hips' twist and rock, so it is the rump that
+		# sways and the chest and shoulders stay square on. (Turned back further forward,
+		# along the chest, the whole trunk swung with the hips and carried the head 20 cm
+		# from side to side.)
+		_turn_bone(_mb["waist"], 0.0, apart * HIP_TWIST, apart * HIP_ROCK * 0.85)
 	if _sprinter and not _tail_bones.is_empty():
 		# The tail. Its curl into a turn passes down it joint by joint, each a little
 		# late. At a sprint its root is raised so that it lies along the line of the
@@ -1328,18 +1347,21 @@ func _pose_model(delta: float, alive: bool) -> void:
 	var ly := _look_yaw_s * live
 	var lp := _look_pitch_s * live
 	var down := anim_head_down * live * (0.0 if _clip.begins_with("eat") else 1.0)
-	# At a sprint the neck is raised in a curve and takes up the body's rise and fall,
-	# and the head is then held level whatever the body is doing, as a running bird's
-	# is; it looks a little into a turn.
+	# At a sprint the neck is raised in a curve. On the move the head is then held where
+	# it is, level, while the body works under it (see _hold_head); at a sprint the
+	# snout is also brought to the level. The head's own share of a look goes on after
+	# all that, so a glance is as quick as ever. It looks a little into a turn.
 	var stretch := crouch * 0.3
 	var raised := NECK_UP * pose
-	var steady := clampf(rise * HEAD_STEADY, -0.2, 0.2)
 	ly += clampf(_turn_s * 0.09, -0.3, 0.3) * sprint
-	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch - steady * 0.5 + raised * 0.6, ly * 0.3)
-	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 - steady * 0.5 + raised * 0.4, ly * 0.3)
-	_turn_bone(_mb["head"], lp * 0.4 + down * 0.3 + stretch * 1.1 + steady, ly * 0.4, -bank * (0.4 + 0.3 * sprint))
+	_hold_shoulders(delta)
+	_turn_bone(_mb["neck1"], lp * 0.3 - down * 0.6 - stretch + raised * 0.6, ly * 0.3)
+	_turn_bone(_mb["neck2"], lp * 0.3 - down * 0.4 - stretch * 0.5 + raised * 0.4, ly * 0.3)
+	_turn_bone(_mb["head"], down * 0.3 + stretch * 1.1, 0.0, -bank * (0.4 + 0.3 * sprint))
+	_hold_head(delta, alive)
 	if pose > 0.01:
-		_turn_bone(_mb["head"], (SNOUT_LEVEL + lp * 0.4 - snout_pitch()) * pose)
+		_turn_bone(_mb["head"], (SNOUT_LEVEL - snout_pitch()) * pose)
+	_turn_bone(_mb["head"], lp * 0.4, ly * 0.4)
 	if _shot == "" and anim_bite > 0.02 and alive and not _jaw_open.is_empty():
 		# A jaw the owner is holding open, between clips: part of the way to the roar's.
 		var jaw: int = _mb["jaw"]
@@ -1408,6 +1430,81 @@ func _gait_at(wave: PackedFloat32Array, at: float) -> float:
 	var x := fposmod(at, 1.0) * wave.size()
 	var i := int(x) % wave.size()
 	return lerpf(wave[i], wave[(i + 1) % wave.size()], x - floorf(x))
+
+
+## The head's hold, for the species that sprint (see HEAD_FOLLOW): while the animal is
+## travelling the head stays at a place that only slowly follows where the body carries
+## it, and keeps its attitude the same way, with no roll at all. The neck's two joints
+## are turned to put it there, one after the other, twice over.
+func _hold_head(delta: float, alive: bool) -> void:
+	var head: int = _mb["head"]
+	var travelling := _clip == "walk" or _clip == "trot" or _clip == "run"
+	var on := _wants_sprint and not _own_eyes and alive and travelling and _shot == "" and anim_air < 0.5 and anim_pounce < 0.5
+	_hold = lerpf(_hold, 1.0 if on else 0.0, 1.0 - exp(-HEAD_HOLD_EASE * delta))
+	if not _wants_sprint or _own_eyes:
+		return
+	var now := skeleton.get_bone_global_pose(head)
+	var attitude := now.basis.get_rotation_quaternion()
+	if _hold < 0.02 or not _hold_set:
+		# Let go: the held place goes with the head, ready to take hold from where it is.
+		_hold_pos = now.origin
+		_hold_rot = attitude
+		_hold_set = true
+		return
+	var k := 1.0 - exp(-HEAD_FOLLOW * delta)
+	_hold_pos = _hold_pos.lerp(now.origin, k)
+	_hold_rot = _hold_rot.slerp(attitude, k)
+	var place := now.origin.lerp(_hold_pos, _hold)
+	for again in 2:
+		for joint: int in [int(_mb["neck2"]), int(_mb["neck1"])]:
+			if joint < 0:
+				continue
+			var at := skeleton.get_bone_global_pose(joint)
+			var have := skeleton.get_bone_global_pose(head).origin - at.origin
+			var want := place - at.origin
+			if have.length_squared() < 0.0000001 or want.length_squared() < 0.0000001:
+				continue
+			var turn := Quaternion(have.normalized(), want.normalized())
+			var angle := turn.get_angle()
+			if angle < 0.0005:
+				continue
+			if angle > HEAD_REACH:
+				turn = Quaternion(turn.get_axis().normalized(), HEAD_REACH)
+			_set_bone_turn(joint, Basis(turn) * at.basis.orthonormalized())
+	# The attitude it had, held the same way, and then no roll: level across the eyes
+	# however the body is banked or rocked.
+	_set_bone_turn(head, Basis(attitude.slerp(_hold_rot, _hold)))
+	var left := skeleton.get_bone_global_pose(head).basis.orthonormalized() * _left_local
+	_turn_bone(head, 0.0, 0.0, asin(clampf(left.y, -1.0, 1.0)) * _hold)
+
+
+## The first half of the head's hold: the trunk tips over the hips by however much
+## keeps the shoulders at the height they have been at, so the hips bounce and the
+## shoulders do not. (The legs hang from the hips and are turned back by as much.)
+func _hold_shoulders(delta: float) -> void:
+	if not _wants_sprint or _own_eyes:
+		return
+	var shoulder := skeleton.get_bone_global_pose(_mb["neck1"]).origin
+	if _hold < 0.02 or not _hold_set:
+		_shoulder_y = shoulder.y
+		return
+	_shoulder_y = lerpf(_shoulder_y, shoulder.y, 1.0 - exp(-HEAD_FOLLOW * delta))
+	var hip := skeleton.get_bone_global_pose(_mb["pelvis"]).origin
+	var span := maxf(Vector2(shoulder.z - hip.z, shoulder.y - hip.y).length(), 0.01)
+	var see := clampf((shoulder.y - _shoulder_y) / span, -SEESAW_MOST, SEESAW_MOST) * _hold
+	if absf(see) < 0.0005:
+		return
+	_turn_bone(_mb["pelvis"], -see)
+	for side: String in ["L", "R"]:
+		_turn_bone(_mb["thigh_" + side], see)
+
+
+## Gives a bone a rotation stated in the skeleton's own space.
+func _set_bone_turn(idx: int, turned: Basis) -> void:
+	var parent := skeleton.get_bone_parent(idx)
+	if parent >= 0:
+		turned = skeleton.get_bone_global_pose(parent).basis.orthonormalized().inverse() * turned
+	skeleton.set_bone_pose_rotation(idx, turned.get_rotation_quaternion())
 
 
 ## How far above level a model's snout is pointing right now (radians; 0 without a
